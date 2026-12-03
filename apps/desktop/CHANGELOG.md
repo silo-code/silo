@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.82.1](https://github.com/silo-code/silo/compare/silo-v0.82.0...silo-v0.82.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **git-explorer,watch:** one notification per worktree, and no UI freeze in large repos ([#676](https://github.com/silo-code/silo/issues/676)) ([894af80](https://github.com/silo-code/silo/commit/894af8096424f226ee595e269abf4657d9a51348))
+
 ## [0.82.0](https://github.com/silo-code/silo/compare/silo-v0.81.1...silo-v0.82.0) (2026-11-09)
 
 
