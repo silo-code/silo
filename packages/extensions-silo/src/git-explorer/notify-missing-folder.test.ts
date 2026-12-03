@@ -102,7 +102,9 @@ describe("notifyMissingFolder", () => {
     notifyMissingFolder(ctx, f);
 
     expect(notify).toHaveBeenCalledTimes(1);
-    expect(notify.mock.calls[0]![1]).toContain("from 2 workspaces");
+    expect(notify.mock.calls[0]![1]).toBe(
+      `"${f.slice("/w/".length)}" could not be found. Remove it from all 2 workspaces?`,
+    );
 
     notify.mock.calls[0]![2].actions[0].run();
     expect(removeFolder).toHaveBeenCalledWith("ws1", f);

@@ -54,17 +54,20 @@ export function notifyMissingFolder(
   if (notifiedMissingFolders.has(key)) return;
   notifiedMissingFolders.add(key);
 
-  // "Remove folder" can act on a workspace other than the one on screen, so
-  // name what it will touch whenever that isn't unambiguous from context.
-  let workspaceSuffix = "";
-  if (holders.length > 1) {
-    workspaceSuffix = ` from ${holders.length} workspaces`;
-  } else if (holders[0]!.id !== state.activeId) {
-    workspaceSuffix = ` from "${holders[0]!.name}"`;
-  }
+  // "Remove folder" can act on a workspace other than the one on screen — and
+  // on more than one — so say what it will touch whenever that isn't
+  // unambiguous from context.
+  const multiple = holders.length > 1;
+  const foundSuffix =
+    !multiple && holders[0]!.id !== state.activeId
+      ? ` from "${holders[0]!.name}"`
+      : "";
+  const question = multiple
+    ? `Remove it from all ${holders.length} workspaces?`
+    : "Remove it from the workspace?";
   ctx.ui.notify(
     "warn",
-    `"${path.basename(folder)}" could not be found${workspaceSuffix}. Remove it from the workspace?`,
+    `"${path.basename(folder)}" could not be found${foundSuffix}. ${question}`,
     {
       title: "Workspace folder not found",
       actions: [
