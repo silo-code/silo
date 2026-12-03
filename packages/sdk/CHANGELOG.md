@@ -1,5 +1,12 @@
 # @silo-code/sdk
 
+## [0.63.2](https://github.com/silo-code/silo/compare/sdk-v0.63.1...sdk-v0.63.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **git-explorer,watch:** one notification per worktree, and no UI freeze in large repos ([#676](https://github.com/silo-code/silo/issues/676)) ([894af80](https://github.com/silo-code/silo/commit/894af8096424f226ee595e269abf4657d9a51348))
+
 ## [0.63.1](https://github.com/silo-code/silo/compare/sdk-v0.63.0...sdk-v0.63.1) (2026-11-08)
 
 
