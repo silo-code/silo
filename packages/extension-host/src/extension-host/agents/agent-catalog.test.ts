@@ -1114,7 +1114,7 @@ describe("acpLaunch (RFC 0038 §5h)", () => {
   });
 
   it("adapter agents carry a resolvable npm package and a pinned version", () => {
-    expect(agentById("claude")?.acpLaunch).toEqual({
+    expect(agentById("claude")?.acpLaunch).toMatchObject({
       kind: "adapter",
       package: "@agentclientprotocol/claude-agent-acp",
       version: "0.75.1",
@@ -1128,6 +1128,17 @@ describe("acpLaunch (RFC 0038 §5h)", () => {
       kind: "adapter",
       package: "pi-acp",
       version: "0.0.33",
+    });
+  });
+
+  // Claude Code withholds its `Artifact` tool from hosted surfaces, and an ACP
+  // adapter is one — so Chat had no artifacts until the catalog said otherwise.
+  // Asserted here because the variable is undocumented: if a future edit drops
+  // it, the symptom in the app is a quietly missing feature, not an error.
+  it("asks Claude Code for the artifact tool an ACP host otherwise loses", () => {
+    expect(agentById("claude")?.acpLaunch?.env).toEqual({
+      CLAUDE_CODE_ARTIFACT: "1",
+      CLAUDE_CODE_ARTIFACT_AUTO_OPEN: "0",
     });
   });
 

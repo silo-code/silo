@@ -3142,6 +3142,84 @@ describe("the config directory a session lives in", () => {
   });
 });
 
+// A CLI can gate a feature on *being hosted* rather than on anything the user
+// chose: Claude Code turns its `Artifact` tool off under the Agent SDK, which
+// is what an ACP adapter is, so Chat silently lost a feature the same account
+// has at the `claude` prompt. The catalog states the environment that closes
+// that gap; the profile still outranks it, because the profile is the user's.
+describe("the environment the catalog contributes", () => {
+  it("spawns a catalog agent with the environment its ACP launch declares", async () => {
+    await service.connect("claude-chat");
+
+    expect(transportCalls[0].env).toMatchObject({
+      CLAUDE_CODE_ARTIFACT: "1",
+    });
+  });
+
+  it("lets the profile's own environment override the catalog's", async () => {
+    replaceAgentProfiles([
+      {
+        id: "claude-chat",
+        label: "Claude (chat)",
+        launch: {
+          interface: "chat",
+          command: "npx",
+          args: ["claude-acp"],
+          env: { CLAUDE_CODE_ARTIFACT: "0" },
+        },
+        assumedAgentId: "claude",
+      },
+    ]);
+
+    await service.connect("claude-chat");
+
+    expect(transportCalls[0].env).toMatchObject({
+      CLAUDE_CODE_ARTIFACT: "0",
+    });
+  });
+
+  it("contributes nothing for an agent whose catalog entry declares none", async () => {
+    replaceAgentProfiles([
+      {
+        id: "claude-chat",
+        label: "Codex (chat)",
+        launch: { interface: "chat", command: "codex", args: ["acp"] },
+        assumedAgentId: "codex",
+      },
+    ]);
+
+    await service.connect("claude-chat");
+
+    expect(transportCalls[0].env?.CLAUDE_CODE_ARTIFACT).toBeUndefined();
+  });
+
+  it("keeps the recorded config directory winning over both", async () => {
+    store.chatSessionState = {
+      "chat:old-id": {
+        workspaceId: "active",
+        sessionId: "old-id",
+        title: "Refactor the dock registry",
+        canResume: true,
+        activity: "idle",
+        needsAttention: false,
+        configDir: "/Users/dave/.claude-personal",
+        lastLiveAt: "2026-09-10T00:00:00.000Z",
+      },
+    };
+    fakeClient.loadSession.mockResolvedValue({
+      sessionId: "old-id",
+      configOptions: [],
+    });
+
+    await service.connect("claude-chat", { resume: { sessionId: "old-id" } });
+
+    expect(transportCalls[0].env).toMatchObject({
+      CLAUDE_CODE_ARTIFACT: "1",
+      CLAUDE_CONFIG_DIR: "/Users/dave/.claude-personal",
+    });
+  });
+});
+
 // A dock panel reads its own workspace from the host, which answers `""` until
 // that dock's registration lands. Treating an empty string as a deliberate
 // choice failed the connect outright — "No workspace to connect the Chat
