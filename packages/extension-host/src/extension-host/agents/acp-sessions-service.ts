@@ -45,7 +45,7 @@ import { store } from "../../state/store";
 import { getAgentProfiles } from "../../state/agent-profiles";
 import { agentsChannel } from "./agents-channel";
 import { createAcpTransport } from "./acp-transport";
-import { configDirEnvVarForAgent } from "./agent-catalog";
+import { agentById, configDirEnvVarForAgent } from "./agent-catalog";
 import {
   AcpRpcError,
   capabilityEnabled,
@@ -1258,10 +1258,19 @@ export function createAgentSessionsService(
       const pinnedConfigDir = resumeTarget
         ? store.chatSessionState[`chat:${resumeTarget.sessionId}`]?.configDir
         : undefined;
+      // What the catalog says this agent needs to behave the same over ACP as
+      // it does in its own TUI, underneath the profile so the user's own env
+      // still wins. See `AgentAcpLaunch.env`.
+      const catalogEnv = assumedAgentId
+        ? agentById(assumedAgentId)?.acpLaunch?.env
+        : undefined;
+      const profileEnv: Record<string, string> | undefined = catalogEnv
+        ? { ...catalogEnv, ...launch.env }
+        : launch.env;
       const spawnEnv: Record<string, string> | undefined =
         configDirVar && pinnedConfigDir
-          ? { ...launch.env, [configDirVar]: pinnedConfigDir }
-          : launch.env;
+          ? { ...profileEnv, [configDirVar]: pinnedConfigDir }
+          : profileEnv;
       // The value the child is actually running with, reported by the spawn.
       let effectiveConfigDir: string | undefined = pinnedConfigDir;
 

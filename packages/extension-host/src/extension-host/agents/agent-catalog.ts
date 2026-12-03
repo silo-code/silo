@@ -273,9 +273,24 @@ export type AgentPromptDelivery =
  * stdio), never a `--help` scan — `grok`'s `--help` mentions ACP as an *output
  * format* and would be a false positive.
  */
-export type AgentAcpLaunch =
+export type AgentAcpLaunch = {
+  /**
+   * Environment this agent needs to behave the same under ACP as it does in
+   * its own TUI, merged *under* the profile's own `env` so a user can always
+   * override or unset one of these.
+   *
+   * An ACP server is a **non-interactive** host of the agent's CLI, and some
+   * CLIs gate features on that distinction rather than on anything the user
+   * chose — the feature is on at the terminal and silently absent over ACP.
+   * This field is where Silo closes that gap, and the bar is the same run-it
+   * recon as the rest of this type: confirm the variable changes the spawned
+   * agent's advertised tools, never infer it from docs.
+   */
+  env?: Readonly<Record<string, string>>;
+} & (
   | { kind: "builtin"; args: string[] }
-  | { kind: "adapter"; package: string; version: string };
+  | { kind: "adapter"; package: string; version: string }
+);
 
 /**
  * Host behavior for an agent's terminal/session handling that is not resume,

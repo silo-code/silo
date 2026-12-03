@@ -39,6 +39,28 @@ export function buildClaudeAgentDefinition(
       kind: "adapter",
       package: "@agentclientprotocol/claude-agent-acp",
       version: "0.75.1",
+      env: {
+        // Claude Code turns its `Artifact` tool off whenever something else
+        // hosts it — the Agent SDK, `-p`, an MCP server — and the ACP adapter
+        // is one of those hosts, so a Chat session gets no artifacts while the
+        // same account gets them at the `claude` prompt. Its own
+        // `enableArtifact` setting does not reach that gate; this variable is
+        // the only thing that clears it. Verified 2026-12-03 against
+        // claude-code 2.1.3x by listing the spawned agent's tools with and
+        // without it: `Artifact` appears only with it set.
+        //
+        // Undocumented, so treat it as a pin to re-run rather than a fact:
+        // the day it stops working, artifacts go quietly missing again rather
+        // than failing loudly. Everything else artifacts need is the user's —
+        // a paid plan, a `/login` claude.ai session rather than an API key,
+        // and the Anthropic API as the provider — so setting this is
+        // necessary, not sufficient.
+        CLAUDE_CODE_ARTIFACT: "1",
+        // Publishing otherwise opens the system browser from under the app.
+        // The URL still arrives in the transcript, which is where a Silo user
+        // is looking.
+        CLAUDE_CODE_ARTIFACT_AUTO_OPEN: "0",
+      },
     },
     activityDetectors: [detectClaudeCode],
     resume: {
@@ -82,13 +104,24 @@ export function buildClaudeAgentDefinition(
       "`session/new`, and honoured CLAUDE_CONFIG_DIR — which is what makes a " +
       "second-account Chat profile authorable. The pinned version in " +
       "`acpLaunch` is the version that probe ran against; bumping it is " +
-      "another probe, not a guess.",
+      "another probe, not a guess. Artifacts recon (2026-12-03, claude-code " +
+      "2.1.291): Claude Code withholds its `Artifact` tool from every hosted " +
+      "surface — the Agent SDK, `-p`, MCP-server contexts — and an ACP " +
+      "adapter is one, so Chat saw no artifacts while the same account had " +
+      "them at the `claude` prompt. The documented `enableArtifact` setting " +
+      "does NOT reach that gate; the UNDOCUMENTED CLAUDE_CODE_ARTIFACT=1 " +
+      "does, which is why `acpLaunch.env` sets it. Confirmed by listing the " +
+      "spawned agent's tools with and without the variable: `Artifact` is " +
+      "present only with it. Being undocumented, this is the entry's most " +
+      "fragile dependency — when it breaks, artifacts go quietly missing " +
+      "rather than erroring, so re-run that tool-list check on an audit.",
     upstreamRefs: [
       "https://docs.claude.com/en/docs/claude-code/hooks",
       "https://docs.claude.com/en/docs/claude-code/settings",
       "https://docs.claude.com/en/docs/claude-code/cli-reference",
+      "https://code.claude.com/docs/en/artifacts",
     ],
-    lastVerified: "2026-09-08",
-    verifiedAgainstVersion: "claude-code@2.1.252",
+    lastVerified: "2026-12-03",
+    verifiedAgainstVersion: "claude-code@2.1.291",
   };
 }

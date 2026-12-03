@@ -111,6 +111,34 @@ none of this is reliably documented upstream.
   (`.claude/settings.json`, `.codex/hooks.json`), note it — that is what makes
   per-account hook keying (RFC 0033 phase 6) work cleanly.
 
+**ACP spawn environment (`acpLaunch.env`)** — what the agent needs to behave
+the same over ACP as it does in its own TUI
+
+- A Chat session is a **non-interactive host** of the agent's CLI, and some
+  CLIs gate features on that distinction rather than on anything the user
+  chose. The question to ask is: **does this agent do less when something else
+  is driving it?** Anything it withholds from a hosted surface is a feature
+  Silo's Chat panel silently lacks while the same account has it at the
+  agent's own prompt.
+- Answer it by **listing the spawned agent's tools** with and without the
+  variable you think matters, not by reading docs — these gates are often
+  undocumented, and a setting that looks like the right switch may not reach
+  them.
+- Recorded 2026-12-03: populated for `claude`. Claude Code turns its
+  `Artifact` tool off under the Agent SDK, `-p`, and MCP-server contexts, and
+  an ACP adapter is one of those; `CLAUDE_CODE_ARTIFACT=1` is the only thing
+  that clears it (the documented `enableArtifact` setting does not), and
+  `CLAUDE_CODE_ARTIFACT_AUTO_OPEN=0` keeps a publish from throwing the system
+  browser up over the app. No other catalog agent needs anything here yet.
+- Whatever you put here is merged **under** the profile's own `env`, so a user
+  can always override or unset it. Keep it to what the agent needs to be
+  itself — this is not a place for Silo's preferences about how the agent
+  should behave.
+- An undocumented variable belongs in `contract` as a stated fragility: when
+  one stops working, the symptom is a quietly missing feature rather than an
+  error, so the audit has to re-run the tool-list check rather than trust the
+  entry.
+
 **Opening prompt (`promptDelivery`)** — for Agent Profiles (RFC 0033 phase 3)
 
 - How does the agent take an **opening prompt** on its launch line? Positional
@@ -341,6 +369,10 @@ The catalog can't reach these; grep for an existing agent's name to find them al
       **credentials**, else left undefined with the reason in `contract`
 - [ ] `promptDelivery` answered deliberately, **by running the agent** — a
       prompt mode that exits is a no; else left undefined with the reason in
+      `contract`
+- [ ] `acpLaunch.env` answered deliberately — does this agent withhold
+      anything from a non-interactive host? Proven by listing the spawned
+      agent's tools, and any undocumented variable named as a fragility in
       `contract`
 - [ ] Unit tests: catalog integrity, detector goldens, resume command
 - [ ] `agent-sessions.md` section + matching `docsUrl` anchor

@@ -139,6 +139,29 @@ edge: one dash per prompt, hover to preview, click to jump back.
 If you've scrolled up while Claude is still writing, a **Jump to latest**
 button appears; the transcript doesn't yank you down on its own.
 
+## Artifacts
+
+Some answers are easier to look at than to read — a diff with notes beside it,
+a chart, four layouts side by side. Ask for one and Claude publishes it as an
+**artifact**: a live page on claude.ai that you open in your browser and can
+share. Claude prints the URL in the transcript; click it to open.
+
+```text
+Make an artifact that walks through this PR, with the diff annotated inline.
+```
+
+Ask Claude to revise it and it republishes to the same URL, so a link you've
+already sent someone stays current. Claude's own
+[artifacts guide](https://code.claude.com/docs/en/artifacts) covers what you
+can build, sharing, and the page's limits.
+
+Artifacts need a paid Claude plan and a profile signed in to claude.ai — an
+API key can't publish. If Claude says it can't, or writes an HTML file instead
+of giving you a link, that's the sign-in to check first.
+
+Unlike the Claude Code CLI, Silo doesn't pop a browser tab the moment Claude
+publishes; the link waits in the transcript for you.
+
 ## Permissions, plans, and questions
 
 **Permission requests.** In **Manual** mode, Claude asks before it edits a
