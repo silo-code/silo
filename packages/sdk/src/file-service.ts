@@ -130,6 +130,13 @@ export interface FileService {
    * Returns a {@link Disposable} that stops listening when disposed. Watcher
    * lifecycle is the host's concern — in-workspace paths ride the host's
    * ref-counted workspace watcher rather than each spinning up its own.
+   *
+   * **Events are coalesced.** The host batches changes over a short window
+   * (~100ms) and delivers one event per change kind, with every affected path
+   * in {@link FileChangeEvent.paths} — so a bulk operation (a branch switch, a
+   * `git worktree add`, an `npm install`) arrives as a handful of events rather
+   * than one per file. Write the listener against `paths` as a set, and keep it
+   * cheap per path: the work still lands on the UI thread.
    */
   watch(path: string, listener: (event: FileChangeEvent) => void): Disposable;
 }

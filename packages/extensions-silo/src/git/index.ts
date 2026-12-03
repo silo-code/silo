@@ -4,6 +4,7 @@ import { createGitService } from "./git-service";
 import { createGitRepoTrackerRegistry } from "./repo-tracker";
 import { notifyNewWorktree } from "../git-explorer/notify-new-worktree";
 import { notifyMissingFolder } from "../git-explorer/notify-missing-folder";
+import { normalizeFolderPath } from "./worktree-utils";
 
 // `silo.git` — the headless git provider. Publishes a GitAPI built entirely on
 // `ctx.process.exec` (one-shot `git` invocations) + pure porcelain parsing; it
@@ -103,30 +104,35 @@ export const extension: Extension<GitAPI> = {
     // watch session's own events rather than a UI effect — so they fire for
     // any open workspace, whether or not its Git panel has ever been opened.
     // Reconciled the same way the tracker reconciles its own folder set: one
-    // subscription per (workspaceId, folder) pair, torn down when that pair
-    // stops being open.
+    // subscription per **folder**, torn down when no open workspace holds
+    // that folder any more.
+    //
+    // Per folder, not per (workspace, folder): the same folder is routinely
+    // open in several workspaces at once, and `watchRepo` already collapses
+    // them onto one shared tracker — so a per-pair subscription attached N
+    // listeners to one event and fired N toasts for a single `git worktree
+    // add`. Which workspace a toast's action targets is the notify
+    // function's decision now (it reads the live workspace list), not an
+    // accident of which subscription fired first.
     const notifySubs = new Map<string, Disposable>();
     function reconcileNotifications() {
       const state = ctx.workspaces.getState();
-      const desired = new Map<
-        string,
-        { workspaceId: string; folder: string }
-      >();
+      const desired = new Set<string>();
       for (const ws of state.open) {
         for (const folder of [ws.folder, ...(ws.extraFolders ?? [])]) {
-          desired.set(`${ws.id}::${folder}`, { workspaceId: ws.id, folder });
+          desired.add(normalizeFolderPath(folder));
         }
       }
-      for (const [key, { workspaceId, folder }] of desired) {
-        if (notifySubs.has(key)) continue;
+      for (const folder of desired) {
+        if (notifySubs.has(folder)) continue;
         const store = api.watchRepo(folder);
         const addedSub = store.onWorktreeAdded((wt) =>
-          notifyNewWorktree(ctx, workspaceId, wt),
+          notifyNewWorktree(ctx, folder, wt),
         );
         const missingSub = store.onFolderMissing(() =>
-          notifyMissingFolder(ctx, workspaceId, folder),
+          notifyMissingFolder(ctx, folder),
         );
-        notifySubs.set(key, {
+        notifySubs.set(folder, {
           dispose: () => {
             addedSub.dispose();
             missingSub.dispose();
@@ -134,10 +140,10 @@ export const extension: Extension<GitAPI> = {
           },
         });
       }
-      for (const [key, sub] of notifySubs) {
-        if (!desired.has(key)) {
+      for (const [folder, sub] of notifySubs) {
+        if (!desired.has(folder)) {
           sub.dispose();
-          notifySubs.delete(key);
+          notifySubs.delete(folder);
         }
       }
     }

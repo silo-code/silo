@@ -1,26 +1,40 @@
-import type { ExtensionContext } from "@silo-code/sdk";
+import type { ExtensionContext, Workspace } from "@silo-code/sdk";
 import { path } from "@silo-code/sdk";
-import { samePath } from "../git/worktree-utils";
+import { normalizeFolderPath, samePath } from "../git/worktree-utils";
 
 // Called from the GitRepoStore's own `onFolderMissing` event (ADR 0037),
-// wired once per (workspaceId, folder) pair in git/index.ts's activate() —
-// so this fires for any open workspace, whether or not its Git panel has
-// ever been mounted, and it's edge-triggered (the store only fires this once
-// per transition into "missing", not on every subsequent poll), which is
-// what makes the de-dup below effectively just a safety net rather than the
-// primary mechanism it used to be.
+// wired once per *folder* in git/index.ts's activate() — so this fires for
+// any open workspace, whether or not its Git panel has ever been mounted,
+// and it's edge-triggered (the store only fires this once per transition
+// into "missing", not on every subsequent poll), which is what makes the
+// de-dup below effectively just a safety net rather than the primary
+// mechanism it used to be.
+//
+// Like notify-new-worktree.ts, this notifies **once per folder** however many
+// open workspaces hold it: a worktree the user accepted into two workspaces
+// is one folder that vanished, not two problems, and the toast layer is
+// global. "Remove folder" drops it from every workspace that still lists it —
+// the directory is gone from disk, so there is no workspace for which keeping
+// it is the right end state.
 
 const notifiedMissingFolders = new Set<string>();
 
-/** Session-lifetime de-dup key so a folder is only notified about once. */
-function notifyKey(workspaceId: string, folder: string): string {
-  return `${workspaceId}::${folder}`;
+/** Workspaces holding `folder` as an *extra* folder — the only ones
+ *  {@link WorkspaceService.removeFolder} can act on (it no-ops on a
+ *  workspace's primary folder). */
+function holdersOf(
+  open: readonly Workspace[],
+  folder: string,
+): readonly Workspace[] {
+  return open.filter((ws) =>
+    (ws.extraFolders ?? []).some((f) => samePath(f, folder)),
+  );
 }
 
 /**
- * Notify once per workspace per missing folder, with a one-click "Remove
- * folder" action. Only fires for a folder still in the workspace's
- * `extraFolders` — never the primary folder ({@link WorkspaceService.removeFolder}
+ * Notify once per missing folder, with a one-click "Remove folder" action.
+ * Only fires for a folder still in some open workspace's `extraFolders` —
+ * never a workspace's primary folder ({@link WorkspaceService.removeFolder}
  * no-ops there), and never a folder that's already been removed by the time
  * this fires (e.g. the read that produced `onFolderMissing` was in flight
  * when the user removed this same folder via the Worktree Manager's own
@@ -30,27 +44,24 @@ function notifyKey(workspaceId: string, folder: string): string {
  */
 export function notifyMissingFolder(
   ctx: ExtensionContext,
-  workspaceId: string,
   folder: string,
 ): void {
-  const ws = ctx.workspaces.get(workspaceId);
-  if (!ws) return;
-  const isExtraFolder = (ws.extraFolders ?? []).some((f) =>
-    samePath(f, folder),
-  );
-  if (!isExtraFolder) return;
+  const state = ctx.workspaces.getState();
+  const holders = holdersOf(state.open, folder);
+  if (holders.length === 0) return;
 
-  const key = notifyKey(workspaceId, folder);
+  const key = normalizeFolderPath(folder);
   if (notifiedMissingFolders.has(key)) return;
   notifiedMissingFolders.add(key);
 
-  // Toasts are global, not workspace-scoped — this can fire while a
-  // *different* workspace is on screen, and "Remove folder" always targets
-  // this folder's own workspace regardless of what's active. Name it
-  // explicitly whenever it isn't the one you're currently looking at, so the
-  // action's target is never ambiguous (same reasoning as notifyNewWorktree).
-  const isActive = ctx.workspaces.getState().activeId === workspaceId;
-  const workspaceSuffix = isActive ? "" : ` from "${ws.name}"`;
+  // "Remove folder" can act on a workspace other than the one on screen, so
+  // name what it will touch whenever that isn't unambiguous from context.
+  let workspaceSuffix = "";
+  if (holders.length > 1) {
+    workspaceSuffix = ` from ${holders.length} workspaces`;
+  } else if (holders[0]!.id !== state.activeId) {
+    workspaceSuffix = ` from "${holders[0]!.name}"`;
+  }
   ctx.ui.notify(
     "warn",
     `"${path.basename(folder)}" could not be found${workspaceSuffix}. Remove it from the workspace?`,
@@ -59,7 +70,10 @@ export function notifyMissingFolder(
       actions: [
         {
           label: "Remove folder",
-          run: () => ctx.workspaces.removeFolder(workspaceId, folder),
+          run: () => {
+            for (const ws of holders)
+              ctx.workspaces.removeFolder(ws.id, folder);
+          },
         },
       ],
     },
