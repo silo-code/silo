@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.83.0](https://github.com/silo-code/silo/compare/silo-v0.82.1...silo-v0.83.0) (2026-12-04)
+
+
+### Features
+
+* **webview:** report new-window requests so panels can open them externally ([#680](https://github.com/silo-code/silo/issues/680)) ([bc10e8f](https://github.com/silo-code/silo/commit/bc10e8f01889429b38b4b1d3b8e21cec3205af4c))
+
 ## [0.82.1](https://github.com/silo-code/silo/compare/silo-v0.82.0...silo-v0.82.1) (2026-12-03)
 
 
