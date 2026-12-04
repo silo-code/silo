@@ -112,6 +112,56 @@
     notifyNav("load");
   });
 
+  // ── new-window requests ─────────────────────────────────────────────────
+  // `target="_blank"` and `window.open` ask the embedder for a brand-new
+  // browsing context, and there is none to hand out: a panel's iframe has no
+  // UI delegate wired up to create one, so the engine drops the request and
+  // the click does nothing at all. Report it to the panel instead and let it
+  // decide (the usual answer: open it in the user's real browser).
+  //
+  // Only active once this frame holds a nonce — i.e. it *is* a panel's direct
+  // iframe. Nested third-party iframes run this same script but never
+  // handshake; swallowing their clicks would break those pages with nobody
+  // listening to act on the report.
+  function notifyNewWindow(url) {
+    if (!nonce || !url) return false;
+    var absolute;
+    try {
+      absolute = new URL(url, location.href).href;
+    } catch (_) {
+      return false; // not a resolvable URL; leave it to the engine
+    }
+    safePost({ type: "newwindow", url: absolute });
+    return true;
+  }
+
+  var _open = window.open;
+  window.open = function (url) {
+    // A bare `window.open()` wants a blank context to script into, not a URL
+    // to hand off — nothing to report, so leave it alone.
+    if (url && notifyNewWindow(String(url))) return null;
+    return _open.apply(this, arguments);
+  };
+
+  document.addEventListener(
+    "click",
+    function (e) {
+      if (e.defaultPrevented || pickActive) return;
+      // Plain left click only. A modified click (cmd/ctrl/shift-click) is the
+      // engine's own "open elsewhere" gesture — equally unhonorable here, but
+      // not ours to reinterpret as an explicit `_blank`.
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)
+        return;
+      var el = e.target;
+      var a = el && el.closest ? el.closest('a[target="_blank"]') : null;
+      if (!a) return;
+      var href = a.getAttribute("href");
+      if (!href || href.charAt(0) === "#") return;
+      if (notifyNewWindow(a.href)) e.preventDefault();
+    },
+    true,
+  );
+
   // ── element picking ─────────────────────────────────────────────────────
   function selectorFor(el) {
     var parts = [];

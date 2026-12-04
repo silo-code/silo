@@ -5,6 +5,7 @@ import type {
   WebFrame,
   WebviewNavType,
   WebviewNavigateEvent,
+  WebviewNewWindowEvent,
   WebviewRect,
   PickedElement,
 } from "@silo-code/sdk";
@@ -50,6 +51,7 @@ interface FrameState {
   url: string | null;
   navEmitter: EventEmitter<WebviewNavigateEvent>;
   blockedEmitter: EventEmitter<void>;
+  newWindowEmitter: EventEmitter<WebviewNewWindowEvent>;
   pending: Map<string, PendingRpc>;
   queued: (() => void)[];
   handshakeTimer: ReturnType<typeof setTimeout> | null;
@@ -148,6 +150,16 @@ function installListener() {
       // dutifully reports that commit as a normal "load". There's no error
       // event to catch, so an emptiness probe is the only available signal.
       if (data.navType === "load") void checkIfBlocked(state);
+      return;
+    }
+
+    // The shim suppressed a `target="_blank"` / `window.open` request — the
+    // frame has no new browsing context to open, so the engine would just
+    // drop it. The consumer decides what it means (usually: open it in the
+    // user's real browser).
+    if (data.type === "newwindow") {
+      if (typeof data.url !== "string") return;
+      state.newWindowEmitter.fire({ url: data.url });
       return;
     }
 
@@ -401,6 +413,7 @@ export function attachWebviewBridge(iframe: HTMLIFrameElement): WebFrame {
     url: null,
     navEmitter: new EventEmitter<WebviewNavigateEvent>(),
     blockedEmitter: new EventEmitter<void>(),
+    newWindowEmitter: new EventEmitter<WebviewNewWindowEvent>(),
     pending: new Map(),
     queued: [],
     handshakeTimer: null,
@@ -439,6 +452,9 @@ export function attachWebviewBridge(iframe: HTMLIFrameElement): WebFrame {
     },
     onBlocked(listener) {
       return state.blockedEmitter.event(listener);
+    },
+    onNewWindow(listener) {
+      return state.newWindowEmitter.event(listener);
     },
     // These three are `void`-returning by design (see WebFrame's TSDoc) — the
     // caller has no handle to observe a failure, so a rejection (disposal,
@@ -564,6 +580,7 @@ export function attachWebviewBridge(iframe: HTMLIFrameElement): WebFrame {
       }
       state.navEmitter.dispose();
       state.blockedEmitter.dispose();
+      state.newWindowEmitter.dispose();
     },
   };
 
@@ -600,6 +617,7 @@ function scopeWebFrame(frame: WebFrame, scope: WebviewScope): WebFrame {
     },
     onNavigate: (listener) => frame.onNavigate(listener),
     onBlocked: (listener) => frame.onBlocked(listener),
+    onNewWindow: (listener) => frame.onNewWindow(listener),
     back() {
       assertWebviewPermission(scope);
       frame.back();

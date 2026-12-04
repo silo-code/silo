@@ -1,6 +1,6 @@
 # Interface: WebFrame
 
-Defined in: [packages/sdk/src/webview-service.ts:95](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L95)
+Defined in: [packages/sdk/src/webview-service.ts:107](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L107)
 
 A live connection to an embedded frame's content, returned by
 [WebviewService.attach](WebviewService.md#attach). Dispose it (or let `ctx.subscriptions`
@@ -18,7 +18,7 @@ dispose it) when your panel unmounts.
 readonly url: string | null;
 ```
 
-Defined in: [packages/sdk/src/webview-service.ts:97](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L97)
+Defined in: [packages/sdk/src/webview-service.ts:109](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L109)
 
 The frame's current URL, updated on every [onNavigate](#onnavigate) event. `null` before the first load.
 
@@ -30,7 +30,7 @@ The frame's current URL, updated on every [onNavigate](#onnavigate) event. `null
 onNavigate: Event<WebviewNavigateEvent>;
 ```
 
-Defined in: [packages/sdk/src/webview-service.ts:99](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L99)
+Defined in: [packages/sdk/src/webview-service.ts:111](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L111)
 
 Subscribe to in-frame navigation — the only way to track SPA route changes and full loads alike. See [WebviewNavType](../type-aliases/WebviewNavType.md).
 
@@ -42,7 +42,7 @@ Subscribe to in-frame navigation — the only way to track SPA route changes and
 onBlocked: Event<void>;
 ```
 
-Defined in: [packages/sdk/src/webview-service.ts:108](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L108)
+Defined in: [packages/sdk/src/webview-service.ts:120](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L120)
 
 Fires when a navigation lands on what looks like a frame-blocked page —
 sites sending `X-Frame-Options` / `frame-ancestors` don't error, WebKit
@@ -50,6 +50,28 @@ sites sending `X-Frame-Options` / `frame-ancestors` don't error, WebKit
 this is a heuristic (empty title + no body content after load), not a
 definitive diagnosis. Treat it as "this page probably won't work
 embedded — offer to open it in a browser instead."
+
+***
+
+### onNewWindow
+
+```ts
+onNewWindow: Event<WebviewNewWindowEvent>;
+```
+
+Defined in: [packages/sdk/src/webview-service.ts:134](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L134)
+
+Fires when the page asks for a **new** browsing context — an
+`<a target="_blank">` click or a `window.open(url)` call. A panel's
+iframe has no new window to offer, so the engine would otherwise drop
+the request and the click would do nothing at all; the request is
+suppressed and reported here instead. The conventional response is to
+hand the URL to [UiService.openExternal](UiService.md#openexternal) so it opens in the user's
+real browser.
+
+Only `_blank` is reported. Links with no `target` (or an explicit
+`_self`/`_parent`/`_top`) navigate the frame as usual and surface
+through [onNavigate](#onnavigate).
 
 ## Methods
 
@@ -77,7 +99,7 @@ Defined in: [packages/sdk/src/types.ts:64](https://github.com/silo-code/silo/blo
 back(): void;
 ```
 
-Defined in: [packages/sdk/src/webview-service.ts:110](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L110)
+Defined in: [packages/sdk/src/webview-service.ts:136](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L136)
 
 Navigate the frame back in its history, if possible.
 
@@ -93,7 +115,7 @@ Navigate the frame back in its history, if possible.
 forward(): void;
 ```
 
-Defined in: [packages/sdk/src/webview-service.ts:112](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L112)
+Defined in: [packages/sdk/src/webview-service.ts:138](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L138)
 
 Navigate the frame forward in its history, if possible.
 
@@ -109,7 +131,7 @@ Navigate the frame forward in its history, if possible.
 reload(): void;
 ```
 
-Defined in: [packages/sdk/src/webview-service.ts:114](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L114)
+Defined in: [packages/sdk/src/webview-service.ts:140](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L140)
 
 Reload the frame's current page.
 
@@ -125,7 +147,7 @@ Reload the frame's current page.
 exec<T>(code): Promise<T>;
 ```
 
-Defined in: [packages/sdk/src/webview-service.ts:123](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L123)
+Defined in: [packages/sdk/src/webview-service.ts:149](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L149)
 
 Run JavaScript inside the frame and resolve with its result. A single
 expression's value is returned (e.g. `"document.title"`,
@@ -158,7 +180,7 @@ The result must be structured-clone-safe (no DOM nodes, functions, etc.).
 pickElement(): Promise<PickedElement | null>;
 ```
 
-Defined in: [packages/sdk/src/webview-service.ts:130](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L130)
+Defined in: [packages/sdk/src/webview-service.ts:156](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L156)
 
 Enter interactive element-pick mode: the user hovers to highlight and
 clicks to select, or presses Escape to cancel. Resolves with the picked
@@ -177,7 +199,7 @@ user-paced.
 cancelPick(): void;
 ```
 
-Defined in: [packages/sdk/src/webview-service.ts:137](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L137)
+Defined in: [packages/sdk/src/webview-service.ts:163](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L163)
 
 Cancel an in-flight [pickElement](#pickelement) call — exits pick mode in the
 frame and resolves the pending `pickElement()` promise with `null`. A
@@ -196,7 +218,7 @@ Escape or a click).
 capture(): Promise<Blob>;
 ```
 
-Defined in: [packages/sdk/src/webview-service.ts:139](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L139)
+Defined in: [packages/sdk/src/webview-service.ts:165](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L165)
 
 A native PNG snapshot of the frame's current visible viewport.
 
@@ -212,7 +234,7 @@ A native PNG snapshot of the frame's current visible viewport.
 captureRect(rect): Promise<Blob>;
 ```
 
-Defined in: [packages/sdk/src/webview-service.ts:141](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L141)
+Defined in: [packages/sdk/src/webview-service.ts:167](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L167)
 
 A native PNG snapshot of a frame-relative sub-rect — e.g. a [PickedElement.rect](PickedElement.md#rect) or a marquee selection.
 
@@ -234,7 +256,7 @@ A native PNG snapshot of a frame-relative sub-rect — e.g. a [PickedElement.rec
 captureFullPage(): Promise<Blob>;
 ```
 
-Defined in: [packages/sdk/src/webview-service.ts:143](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L143)
+Defined in: [packages/sdk/src/webview-service.ts:169](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L169)
 
 A native PNG snapshot of the frame's entire scrollable document, stitched from scrolled captures. Scroll position is restored afterward.
 

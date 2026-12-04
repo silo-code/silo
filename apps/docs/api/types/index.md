@@ -286,5 +286,6 @@ the published reference is exactly this surface — no more, no less.
 - [PanelEntryFocusTarget](interfaces/PanelEntryFocusTarget.md)
 - [WebviewNavType](type-aliases/WebviewNavType.md)
 - [WebviewNavigateEvent](interfaces/WebviewNavigateEvent.md)
+- [WebviewNewWindowEvent](interfaces/WebviewNewWindowEvent.md)
 - [WebviewRect](interfaces/WebviewRect.md)
 - [PickedElement](interfaces/PickedElement.md)

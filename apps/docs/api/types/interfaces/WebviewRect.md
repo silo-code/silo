@@ -1,6 +1,6 @@
 # Interface: WebviewRect
 
-Defined in: [packages/sdk/src/webview-service.ts:64](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L64)
+Defined in: [packages/sdk/src/webview-service.ts:76](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L76)
 
 A rectangle in frame-relative CSS pixels — the coordinate space
 `getBoundingClientRect()` returns inside the frame's own document. Used by
@@ -15,7 +15,7 @@ selection) and returned as part of [PickedElement](PickedElement.md).
 x: number;
 ```
 
-Defined in: [packages/sdk/src/webview-service.ts:65](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L65)
+Defined in: [packages/sdk/src/webview-service.ts:77](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L77)
 
 ***
 
@@ -25,7 +25,7 @@ Defined in: [packages/sdk/src/webview-service.ts:65](https://github.com/silo-cod
 y: number;
 ```
 
-Defined in: [packages/sdk/src/webview-service.ts:66](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L66)
+Defined in: [packages/sdk/src/webview-service.ts:78](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L78)
 
 ***
 
@@ -35,7 +35,7 @@ Defined in: [packages/sdk/src/webview-service.ts:66](https://github.com/silo-cod
 width: number;
 ```
 
-Defined in: [packages/sdk/src/webview-service.ts:67](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L67)
+Defined in: [packages/sdk/src/webview-service.ts:79](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L79)
 
 ***
 
@@ -45,4 +45,4 @@ Defined in: [packages/sdk/src/webview-service.ts:67](https://github.com/silo-cod
 height: number;
 ```
 
-Defined in: [packages/sdk/src/webview-service.ts:68](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L68)
+Defined in: [packages/sdk/src/webview-service.ts:80](https://github.com/silo-code/silo/blob/main/packages/sdk/src/webview-service.ts#L80)
