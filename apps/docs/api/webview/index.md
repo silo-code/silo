@@ -58,20 +58,21 @@ outlive the scope it was attached under (e.g. its owning extension reloading
 with a narrower manifest), so a revoked permission surfaces as each method
 throwing/rejecting rather than a handle that silently keeps working.
 
-| Member                 | Description                                                                             |
-| ---------------------- | --------------------------------------------------------------------------------------- |
-| `url`                  | The frame's current URL, updated on every `onNavigate` event. `null` before first load. |
-| `onNavigate(listener)` | Subscribe to in-frame navigation — full loads and SPA route changes alike.              |
-| `onBlocked(listener)`  | Fires when a navigation looks frame-blocked (see below).                                |
-| `back()` / `forward()` | Navigate the frame's history, if possible. Fire-and-forget.                             |
-| `reload()`             | Reload the frame's current page. Fire-and-forget.                                       |
-| `exec(code)`           | Run JavaScript inside the frame; resolves with its result.                              |
-| `pickElement()`        | Interactive element picking — see below.                                                |
-| `cancelPick()`         | Cancel an in-flight `pickElement()` call.                                               |
-| `capture()`            | Native PNG snapshot of the frame's current visible viewport.                            |
-| `captureRect(rect)`    | Native PNG snapshot of a frame-relative sub-rect.                                       |
-| `captureFullPage()`    | Native PNG snapshot of the entire scrollable document, stitched from scrolled captures. |
-| `dispose()`            | Tear down the bridge for this frame. Always safe to call, even more than once.          |
+| Member                  | Description                                                                             |
+| ----------------------- | --------------------------------------------------------------------------------------- |
+| `url`                   | The frame's current URL, updated on every `onNavigate` event. `null` before first load. |
+| `onNavigate(listener)`  | Subscribe to in-frame navigation — full loads and SPA route changes alike.              |
+| `onBlocked(listener)`   | Fires when a navigation looks frame-blocked (see below).                                |
+| `onNewWindow(listener)` | Fires when the page asks for a new window/tab (`target="_blank"`, `window.open`).       |
+| `back()` / `forward()`  | Navigate the frame's history, if possible. Fire-and-forget.                             |
+| `reload()`              | Reload the frame's current page. Fire-and-forget.                                       |
+| `exec(code)`            | Run JavaScript inside the frame; resolves with its result.                              |
+| `pickElement()`         | Interactive element picking — see below.                                                |
+| `cancelPick()`          | Cancel an in-flight `pickElement()` call.                                               |
+| `capture()`             | Native PNG snapshot of the frame's current visible viewport.                            |
+| `captureRect(rect)`     | Native PNG snapshot of a frame-relative sub-rect.                                       |
+| `captureFullPage()`     | Native PNG snapshot of the entire scrollable document, stitched from scrolled captures. |
+| `dispose()`             | Tear down the bridge for this frame. Always safe to call, even more than once.          |
 
 ### `onNavigate` and `newDocument` {#nav}
 
@@ -138,6 +139,25 @@ interstitial or redirector), not a definitive diagnosis. Treat it as "this
 page probably won't work embedded — offer to open it in a browser instead"
 (see [`ctx.ui.openExternal`](/api/ui/)).
 
+### `onNewWindow` {#new-window}
+
+Fires when the embedded page asks for a **new** browsing context — an
+`<a target="_blank">` click or a `window.open(url)` call. A panel's iframe has
+no new window to offer, so the engine would otherwise drop the request and the
+click would do nothing at all. The bridge suppresses the request and reports
+the resolved URL here instead; hand it to
+[`ctx.ui.openExternal`](/api/ui/) so it opens in the user's real browser:
+
+```ts
+frame.onNewWindow(({ url }) => {
+  if (/^https?:$/.test(new URL(url).protocol)) void ctx.ui.openExternal(url);
+});
+```
+
+Only `_blank` is reported. Links with no `target` (or an explicit
+`_self`/`_parent`/`_top`) navigate the frame as usual and surface through
+[`onNavigate`](#nav) — in-app navigation keeps working inside the panel.
+
 ### `captureFullPage()` {#capture-full-page}
 
 Stitches a full-page screenshot from scrolled captures; scroll position is
@@ -150,6 +170,7 @@ restored afterward. Rejects if the frame currently has zero viewport height
 - [`WebFrame`](/api/types/interfaces/WebFrame)
 - [`WebviewNavType`](/api/types/type-aliases/WebviewNavType)
 - [`WebviewNavigateEvent`](/api/types/interfaces/WebviewNavigateEvent)
+- [`WebviewNewWindowEvent`](/api/types/interfaces/WebviewNewWindowEvent)
 - [`WebviewRect`](/api/types/interfaces/WebviewRect)
 - [`PickedElement`](/api/types/interfaces/PickedElement)
 
@@ -157,8 +178,9 @@ restored afterward. Rejects if the frame currently has zero viewport height
 
 - [`ctx.net.fetchHeaders`](/api/net/#fetchHeaders) — check `X-Frame-Options` /
   CSP before embedding a URL, without needing the `"webview"` permission
-- [`ctx.ui.openExternal`](/api/ui/) — open a URL in the user's default browser
-  as a fallback when `onBlocked` fires
+- [`ctx.ui.openExternal`](/api/ui/) — open a URL in the user's default browser,
+  both as a fallback when `onBlocked` fires and as the response to
+  `onNewWindow`
 - [`webview-bridge-demo`](https://github.com/silo-code/silo/tree/main/examples/extensions/webview-bridge-demo) —
   an example extension, and a reference implementation exercising this API
   end-to-end against real cross-origin pages

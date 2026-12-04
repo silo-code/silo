@@ -470,6 +470,93 @@ describe("webview-service: onBlocked debounce", () => {
   });
 });
 
+describe("webview-service: onNewWindow", () => {
+  let iframe: HTMLIFrameElement;
+  let postMessage: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    document.body.innerHTML = "";
+    iframe = makeIframe();
+    postMessage = vi.fn();
+    Object.defineProperty(iframe.contentWindow!, "postMessage", {
+      value: postMessage,
+      configurable: true,
+    });
+  });
+
+  it("reports a suppressed new-window request to consumers", () => {
+    const frame = attachWebviewBridge(iframe);
+    const urls: string[] = [];
+    frame.onNewWindow((e) => urls.push(e.url));
+
+    const nonce = handshaken(iframe, postMessage);
+    shimSend(iframe, {
+      type: "newwindow",
+      url: "https://github.com/silo-code/silo/issues/1",
+      nonce,
+    });
+
+    expect(urls).toEqual(["https://github.com/silo-code/silo/issues/1"]);
+    frame.dispose();
+  });
+
+  it("leaves the frame's tracked url alone — a new-window request is not a navigation", () => {
+    const frame = attachWebviewBridge(iframe);
+    const nonce = handshaken(iframe, postMessage);
+    shimSend(iframe, {
+      type: "nav",
+      navType: "load",
+      url: "http://localhost:4319/",
+      nonce,
+    });
+    shimSend(iframe, { type: "newwindow", url: "https://example.com/", nonce });
+
+    expect(frame.url).toBe("http://localhost:4319/");
+    frame.dispose();
+  });
+
+  it("ignores a new-window message carrying a stale nonce", () => {
+    const frame = attachWebviewBridge(iframe);
+    const urls: string[] = [];
+    frame.onNewWindow((e) => urls.push(e.url));
+
+    handshaken(iframe, postMessage);
+    shimSend(iframe, {
+      type: "newwindow",
+      url: "https://example.com/",
+      nonce: "not-the-nonce",
+    });
+
+    expect(urls).toEqual([]);
+    frame.dispose();
+  });
+
+  it("ignores a new-window message with no usable url", () => {
+    const frame = attachWebviewBridge(iframe);
+    const events: unknown[] = [];
+    frame.onNewWindow((e) => events.push(e));
+
+    const nonce = handshaken(iframe, postMessage);
+    shimSend(iframe, { type: "newwindow", nonce });
+    shimSend(iframe, { type: "newwindow", url: 42, nonce });
+
+    expect(events).toEqual([]);
+    frame.dispose();
+  });
+
+  it("stops delivering new-window events once disposed", () => {
+    const frame = attachWebviewBridge(iframe);
+    const urls: string[] = [];
+    frame.onNewWindow((e) => urls.push(e.url));
+
+    const nonce = handshaken(iframe, postMessage);
+    frame.dispose();
+    shimSend(iframe, { type: "newwindow", url: "https://example.com/", nonce });
+
+    expect(urls).toEqual([]);
+  });
+});
+
 describe("getScopedWebviewService", () => {
   function scope(opts: {
     trusted?: boolean;
@@ -523,7 +610,7 @@ describe("getScopedWebviewService", () => {
     frame.dispose();
   });
 
-  it("exempts dispose() and the read-only url/onNavigate/onBlocked members from the permission check", () => {
+  it("exempts dispose() and the read-only url/event members from the permission check", () => {
     const iframe = makeIframe();
     const permissions = new Set<Permission>(["webview"]);
     const svc = getScopedWebviewService({ trusted: false, permissions });
@@ -533,6 +620,7 @@ describe("getScopedWebviewService", () => {
     expect(() => frame.url).not.toThrow();
     expect(() => frame.onNavigate(() => {})).not.toThrow();
     expect(() => frame.onBlocked(() => {})).not.toThrow();
+    expect(() => frame.onNewWindow(() => {})).not.toThrow();
     expect(() => frame.dispose()).not.toThrow();
   });
 });

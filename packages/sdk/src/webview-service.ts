@@ -53,6 +53,18 @@ export interface WebviewNavigateEvent {
 }
 
 /**
+ * One new-window request from {@link WebFrame.onNewWindow} — the embedded
+ * page asked for a browsing context the panel can't give it.
+ *
+ * @category Core Types
+ * @public
+ */
+export interface WebviewNewWindowEvent {
+  /** The requested URL, resolved absolute against the frame's current document. */
+  url: string;
+}
+
+/**
  * A rectangle in frame-relative CSS pixels — the coordinate space
  * `getBoundingClientRect()` returns inside the frame's own document. Used by
  * {@link WebFrame.captureRect} (e.g. for a picked element or a marquee
@@ -106,6 +118,20 @@ export interface WebFrame extends Disposable {
    * embedded — offer to open it in a browser instead."
    */
   onBlocked: Event<void>;
+  /**
+   * Fires when the page asks for a **new** browsing context — an
+   * `<a target="_blank">` click or a `window.open(url)` call. A panel's
+   * iframe has no new window to offer, so the engine would otherwise drop
+   * the request and the click would do nothing at all; the request is
+   * suppressed and reported here instead. The conventional response is to
+   * hand the URL to {@link UiService.openExternal} so it opens in the user's
+   * real browser.
+   *
+   * Only `_blank` is reported. Links with no `target` (or an explicit
+   * `_self`/`_parent`/`_top`) navigate the frame as usual and surface
+   * through {@link onNavigate}.
+   */
+  onNewWindow: Event<WebviewNewWindowEvent>;
   /** Navigate the frame back in its history, if possible. */
   back(): void;
   /** Navigate the frame forward in its history, if possible. */

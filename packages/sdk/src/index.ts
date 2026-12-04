@@ -290,6 +290,7 @@ export type {
   WebFrame,
   WebviewNavType,
   WebviewNavigateEvent,
+  WebviewNewWindowEvent,
   WebviewRect,
   PickedElement,
 } from "./webview-service";
