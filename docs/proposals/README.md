@@ -157,3 +157,4 @@ don't get a proposal at all — see below.
 | [0065](./0065-side-panel-tab-display.md)                      | Side panel tab icons and per-tab display                           | 2026-11-06 | implemented |
 | [0066](./0066-verified-file-links.md)                         | Verified file links in Chat and Terminal                           | 2026-11-09 | implemented |
 | [0068](./0068-a-single-link-context-menu-surface.md)          | One `link` context-menu surface, not one per host                  | 2026-12-04 | draft       |
+| [0069](./0069-webview-page-actions.md)                        | A return channel from an embedded page, and `openChat()`           | 2026-12-07 | draft       |
