@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   COMPOSER_MAX_HEIGHT_PX,
   DOUBLE_ESCAPE_MS,
+  appendPushedDraft,
   NOT_NAVIGATING_HISTORY,
   caretOnFirstLine,
   caretOnLastLine,
@@ -291,5 +292,40 @@ describe("isDoubleEscape", () => {
 
   it("is false at or past the threshold", () => {
     expect(isDoubleEscape(1000, 1000 + DOUBLE_ESCAPE_MS)).toBe(false);
+  });
+});
+
+describe("appendPushedDraft", () => {
+  it("takes the incoming text when the composer is empty", () => {
+    expect(appendPushedDraft("", "GS-5794 context")).toBe("GS-5794 context");
+    expect(appendPushedDraft("   \n ", "GS-5794 context")).toBe(
+      "GS-5794 context",
+    );
+  });
+
+  it("appends below existing text rather than replacing it", () => {
+    // The whole point: a push arrives from a background surface with no idea
+    // the user was mid-sentence. Losing that text would be unrecoverable.
+    expect(appendPushedDraft("half a thought", "GS-5686 context")).toBe(
+      "half a thought\n\nGS-5686 context",
+    );
+  });
+
+  it("normalises the seam to exactly one blank line", () => {
+    expect(appendPushedDraft("typed\n\n\n  ", "pushed")).toBe(
+      "typed\n\npushed",
+    );
+    expect(appendPushedDraft("typed", "pushed")).toBe("typed\n\npushed");
+  });
+
+  it("does not repeat a block already sitting at the end", () => {
+    // A double-click on a chat badge must not paste the same context twice.
+    const once = appendPushedDraft("note", "GS-5472 context\n");
+    expect(appendPushedDraft(once, "GS-5472 context\n")).toBe(once);
+  });
+
+  it("still appends when the same block appears earlier but not last", () => {
+    const d = appendPushedDraft(appendPushedDraft("", "A"), "B");
+    expect(appendPushedDraft(d, "A")).toBe("A\n\nB\n\nA");
   });
 });
