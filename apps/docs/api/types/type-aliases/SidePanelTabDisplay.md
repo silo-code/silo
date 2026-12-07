@@ -4,7 +4,7 @@
 type SidePanelTabDisplay = "icon" | "title" | "both";
 ```
 
-Defined in: [packages/sdk/src/types.ts:687](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L687)
+Defined in: [packages/sdk/src/types.ts:727](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L727)
 
 How a Side Panel's SideDock tab renders itself: the panel's
 [SidePanel.icon](../interfaces/SidePanel.md#icon), its [SidePanel.title](../interfaces/SidePanel.md#title), or both.

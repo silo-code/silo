@@ -1,6 +1,6 @@
 # Interface: MenuSeparator
 
-Defined in: [packages/sdk/src/ui-service.ts:251](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L251)
+Defined in: [packages/sdk/src/ui-service.ts:256](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L256)
 
 A horizontal rule between groups of menu items.
 
@@ -12,4 +12,4 @@ A horizontal rule between groups of menu items.
 type: "separator";
 ```
 
-Defined in: [packages/sdk/src/ui-service.ts:252](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L252)
+Defined in: [packages/sdk/src/ui-service.ts:257](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L257)

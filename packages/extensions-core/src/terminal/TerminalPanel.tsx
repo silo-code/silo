@@ -1302,12 +1302,14 @@ export function TerminalPanel(
           run: () => void navigator.clipboard.writeText(hovered.text),
         },
       ];
-      // Extension contributions on the "terminal/link" surface (RFC 0013),
-      // grouped and separated below the built-in link actions.
-      const contributed = contextMenuEntriesFor("terminal/link", {
-        terminalId,
+      // Extension contributions on the "link" surface (RFC 0013, unified in
+      // RFC 0068), grouped and separated below the built-in link actions.
+      // Rows still registered against the deprecated "terminal/link" are
+      // folded in by contextMenuEntriesFor, since this link is terminal-sourced.
+      const contributed = contextMenuEntriesFor("link", {
         kind: hovered.kind,
         text: hovered.text,
+        source: { surface: "terminal", terminalId },
       });
       if (contributed.length > 0) {
         items.push({ type: "separator" }, ...contributed);

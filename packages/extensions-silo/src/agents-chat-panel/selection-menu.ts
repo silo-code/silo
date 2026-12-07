@@ -62,6 +62,11 @@ export function buildChatSelectionMenu(
   return [
     { label: labels.open, run: input.onOpenLink },
     { label: labels.copy, run: input.onCopyLink },
+    // Extension rows for the "link" surface land here — same placement as the
+    // terminal's link menu (RFC 0068). The host fills the placeholder in and
+    // removes it, along with any separator it would strand, when nothing is
+    // registered; this builder stays pure and never reads the registry.
+    { type: "contributions" },
     { type: "separator" },
     ...generic,
   ];

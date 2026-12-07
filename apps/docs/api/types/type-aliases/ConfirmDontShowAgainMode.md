@@ -11,7 +11,7 @@ type ConfirmDontShowAgainMode =
 };
 ```
 
-Defined in: [packages/sdk/src/ui-service.ts:217](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L217)
+Defined in: [packages/sdk/src/ui-service.ts:222](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L222)
 
 Which two-button shape [UiService.confirmWithDontShowAgain](../interfaces/UiService.md#confirmwithdontshowagain) renders:
 `"confirm"` pairs Cancel with a primary/danger button, dismissible (Escape /

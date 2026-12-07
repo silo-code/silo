@@ -1,6 +1,6 @@
 # Interface: ExtensionManifest
 
-Defined in: [packages/sdk/src/types.ts:1249](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L1249)
+Defined in: [packages/sdk/src/types.ts:1289](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L1289)
 
 Display metadata for an extension, surfaced in the **Extensions** settings
 page (name, one-line description, version, and [\* \| publisher](#publisher) brand). For built-in extensions this is declared in-code on the
@@ -18,7 +18,7 @@ namespace for the publisher) when one is absent.
 readonly optional name?: string;
 ```
 
-Defined in: [packages/sdk/src/types.ts:1251](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L1251)
+Defined in: [packages/sdk/src/types.ts:1291](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L1291)
 
 Human-friendly name shown in the Extensions list (falls back to the id).
 
@@ -30,7 +30,7 @@ Human-friendly name shown in the Extensions list (falls back to the id).
 readonly optional description?: string;
 ```
 
-Defined in: [packages/sdk/src/types.ts:1253](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L1253)
+Defined in: [packages/sdk/src/types.ts:1293](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L1293)
 
 One-line description shown beneath the name.
 
@@ -42,7 +42,7 @@ One-line description shown beneath the name.
 readonly optional version?: string;
 ```
 
-Defined in: [packages/sdk/src/types.ts:1255](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L1255)
+Defined in: [packages/sdk/src/types.ts:1295](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L1295)
 
 Version string shown next to the name.
 
@@ -54,7 +54,7 @@ Version string shown next to the name.
 readonly optional publisher?: string;
 ```
 
-Defined in: [packages/sdk/src/types.ts:1262](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L1262)
+Defined in: [packages/sdk/src/types.ts:1302](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L1302)
 
 The publisher/brand shown beside the name (e.g. `"Silo"`). Built-in
 extensions are always branded `"Silo"` by the host regardless of this field;

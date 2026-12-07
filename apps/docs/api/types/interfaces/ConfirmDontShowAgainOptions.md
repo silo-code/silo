@@ -1,6 +1,6 @@
 # Interface: ConfirmDontShowAgainOptions
 
-Defined in: [packages/sdk/src/ui-service.ts:227](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L227)
+Defined in: [packages/sdk/src/ui-service.ts:232](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L232)
 
 Options for [UiService.confirmWithDontShowAgain](UiService.md#confirmwithdontshowagain).
 
@@ -12,7 +12,7 @@ Options for [UiService.confirmWithDontShowAgain](UiService.md#confirmwithdontsho
 storageKey: string;
 ```
 
-Defined in: [packages/sdk/src/ui-service.ts:234](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L234)
+Defined in: [packages/sdk/src/ui-service.ts:239](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L239)
 
 Key in the **calling extension's** global storage
 ([ExtensionContext.storage](ExtensionContext.md#storage)`.global`) that remembers the user opted
@@ -27,7 +27,7 @@ out. The host binds storage to the caller — you don't pass an
 title: string;
 ```
 
-Defined in: [packages/sdk/src/ui-service.ts:236](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L236)
+Defined in: [packages/sdk/src/ui-service.ts:241](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L241)
 
 The dialog's heading.
 
@@ -39,7 +39,7 @@ The dialog's heading.
 body: string;
 ```
 
-Defined in: [packages/sdk/src/ui-service.ts:238](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L238)
+Defined in: [packages/sdk/src/ui-service.ts:243](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L243)
 
 Explanatory body text.
 
@@ -51,7 +51,7 @@ Explanatory body text.
 confirmLabel: string;
 ```
 
-Defined in: [packages/sdk/src/ui-service.ts:240](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L240)
+Defined in: [packages/sdk/src/ui-service.ts:245](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L245)
 
 Label for the confirm/acknowledge button.
 
@@ -63,6 +63,6 @@ Label for the confirm/acknowledge button.
 mode: ConfirmDontShowAgainMode;
 ```
 
-Defined in: [packages/sdk/src/ui-service.ts:242](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L242)
+Defined in: [packages/sdk/src/ui-service.ts:247](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L247)
 
 Which two-button shape to render — see [ConfirmDontShowAgainMode](../type-aliases/ConfirmDontShowAgainMode.md).

@@ -1,6 +1,6 @@
 # Interface: SidePanel
 
-Defined in: [packages/sdk/src/types.ts:625](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L625)
+Defined in: [packages/sdk/src/types.ts:665](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L665)
 
 A panel mounted in the left or right side column (e.g. file explorer, git).
 
@@ -12,7 +12,7 @@ A panel mounted in the left or right side column (e.g. file explorer, git).
 id: string;
 ```
 
-Defined in: [packages/sdk/src/types.ts:627](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L627)
+Defined in: [packages/sdk/src/types.ts:667](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L667)
 
 Unique id, conventionally namespaced.
 
@@ -24,7 +24,7 @@ Unique id, conventionally namespaced.
 location: "left" | "right";
 ```
 
-Defined in: [packages/sdk/src/types.ts:629](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L629)
+Defined in: [packages/sdk/src/types.ts:669](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L669)
 
 Which side column to mount in.
 
@@ -36,7 +36,7 @@ Which side column to mount in.
 title: string;
 ```
 
-Defined in: [packages/sdk/src/types.ts:631](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L631)
+Defined in: [packages/sdk/src/types.ts:671](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L671)
 
 Title shown in the column's panel switcher.
 
@@ -48,7 +48,7 @@ Title shown in the column's panel switcher.
 optional icon?: ReactNode;
 ```
 
-Defined in: [packages/sdk/src/types.ts:660](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L660)
+Defined in: [packages/sdk/src/types.ts:700](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L700)
 
 Optional identity artwork for this panel's SideDock tab.
 
@@ -86,7 +86,7 @@ ctx.registerSidePanel({
 component: ComponentType<SidePanelProps>;
 ```
 
-Defined in: [packages/sdk/src/types.ts:662](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L662)
+Defined in: [packages/sdk/src/types.ts:702](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L702)
 
 The React component; receives [SidePanelProps](SidePanelProps.md).
 
@@ -98,7 +98,7 @@ The React component; receives [SidePanelProps](SidePanelProps.md).
 optional order?: number;
 ```
 
-Defined in: [packages/sdk/src/types.ts:664](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L664)
+Defined in: [packages/sdk/src/types.ts:704](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L704)
 
 Sort order within the side column. Defaults to 0.
 
@@ -110,7 +110,7 @@ Sort order within the side column. Defaults to 0.
 optional lazyMount?: boolean;
 ```
 
-Defined in: [packages/sdk/src/types.ts:670](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L670)
+Defined in: [packages/sdk/src/types.ts:710](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L710)
 
 If true, defer mounting the component until the first time this panel
 becomes active. Once mounted, stays mounted (panel can use `active`

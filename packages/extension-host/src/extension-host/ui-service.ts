@@ -6,6 +6,10 @@ import {
 import { open as openExternalUrl } from "@tauri-apps/plugin-shell";
 import { openMenu } from "./menu-controller";
 import {
+  contextMenuEntriesFor,
+  expandContributionPlaceholders,
+} from "./context-menu-items";
+import {
   confirm as confirmDialog,
   prompt as promptDialog,
   showModal as showModalImpl,
@@ -210,7 +214,25 @@ export function getUiService(): BaseUiService {
       notificationsChannel[level](message);
     },
     showMenu(opts) {
-      return openMenu(opts);
+      // `contribute` is the public, declarative way to get contributed rows
+      // into a menu (RFC 0068): the caller says which surface the menu is
+      // about and where the rows go, the host collects and groups them. The
+      // read side stays private — rows carry live handlers, and grouping is
+      // only consistent while one place applies it.
+      if (!opts.contribute) {
+        return openMenu({
+          ...opts,
+          items: expandContributionPlaceholders(opts.items, []),
+        });
+      }
+      const contributed = contextMenuEntriesFor(
+        opts.contribute.surface,
+        opts.contribute.target,
+      );
+      return openMenu({
+        ...opts,
+        items: expandContributionPlaceholders(opts.items, contributed),
+      });
     },
     confirm(opts) {
       return confirmDialog(opts);
