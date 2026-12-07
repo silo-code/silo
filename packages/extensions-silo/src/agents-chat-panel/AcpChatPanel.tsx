@@ -182,6 +182,7 @@ import {
   composerInputEnabled,
   composerPlaceholder,
   composerShowConnecting,
+  appendPushedDraft,
   composerTextareaHeightPx,
   historyNavDown,
   historyNavUp,
@@ -1818,6 +1819,28 @@ export function AcpChatPanel({
       }
     };
   }, [api, draft]);
+  // A draft pushed in from **outside** this panel — someone re-targeting this
+  // tab with `ctx.layout.openPanel(kind, { draft }, { singleton: true })`,
+  // which shallow-merges params into the panel that is already open. The
+  // Local Web Viewer does this to send a second board item into a running
+  // conversation.
+  //
+  // **Appended, never substituted.** The composer may hold something the user
+  // is part-way through writing, and silently replacing it with text pushed
+  // from a background surface would lose work with no way back. Appending is
+  // always recoverable.
+  //
+  // The guard against our own mirror above is `writtenDraftRef`: that effect
+  // records every value it writes into params, so a change still equal to it
+  // is this panel's own save coming back, not a push. On mount the ref is
+  // seeded with `params.draft`, which `useState` already consumed, so the
+  // opening prompt is never appended to itself.
+  useEffect(() => {
+    const incoming = params.draft ?? "";
+    if (!incoming || incoming === writtenDraftRef.current) return;
+    writtenDraftRef.current = incoming;
+    setDraft((cur) => appendPushedDraft(cur, incoming));
+  }, [params.draft]);
   // ↑/↓ prompt history state, and the last Escape's timestamp for the
   // double-tap-to-clear gesture — a ref, since a timestamp on its own
   // doesn't need to trigger a render the way `historyNav` does.

@@ -181,3 +181,24 @@ export const DOUBLE_ESCAPE_MS = 500;
 export function isDoubleEscape(lastEscapeAtMs: number, nowMs: number): boolean {
   return nowMs - lastEscapeAtMs < DOUBLE_ESCAPE_MS;
 }
+
+/**
+ * Fold a draft pushed in from outside the panel into whatever the composer
+ * already holds.
+ *
+ * Appending rather than substituting is the whole point: a push arrives from
+ * a background surface (a web viewer's board, a command) with no idea whether
+ * the user is mid-sentence, and replacing their text would destroy work they
+ * cannot get back. An empty composer simply takes the incoming text as-is.
+ *
+ * Trailing whitespace on the existing draft is trimmed before joining so the
+ * seam is exactly one blank line however the user left their cursor; an
+ * incoming block that is already present at the end is not repeated, which
+ * keeps an accidental double-click from pasting the same context twice.
+ */
+export function appendPushedDraft(current: string, incoming: string): string {
+  if (!current.trim()) return incoming;
+  const base = current.replace(/\s+$/, "");
+  if (base.endsWith(incoming.replace(/\s+$/, ""))) return current;
+  return `${base}\n\n${incoming}`;
+}
