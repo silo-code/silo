@@ -66,6 +66,30 @@ describe("Menu keyboard navigation", () => {
     expect(activeText()).toBe("One"); // header skipped
   });
 
+  // Distinct from the highlight above, which is driven by state and moves
+  // whether or not `.focus()` took. This asserts real DOM focus lands in the
+  // menu, which is what makes Escape work: the dismiss listener is bound on
+  // `document`, so if focus stays where it was — inside a cross-origin iframe,
+  // for a menu opened from a webview panel — no host listener ever sees the
+  // key and the menu cannot be dismissed from the keyboard.
+  //
+  // Honest about its reach: this asserts the invariant, it does not reproduce
+  // the bug. jsdom has no layout and focuses a `visibility: hidden` node
+  // happily, so it passes against the old mount-time focus too — only WebKit
+  // refuses. It guards the invariant going away, not the timing fix.
+  it("moves DOM focus into the menu once it is placed", () => {
+    const opener = document.createElement("button");
+    document.body.appendChild(opener);
+    opener.focus();
+    mount(items, () => {});
+    expect(document.activeElement).not.toBe(opener);
+    expect(
+      (document.activeElement as Element | null)?.closest(".silo-menu-item")
+        ?.textContent,
+    ).toBe("One");
+    opener.remove();
+  });
+
   it("moves the highlight with arrows even when focus is outside the menu", () => {
     mount(items, () => {});
     press("ArrowDown"); // One → Three (skips header + disabled Two)

@@ -138,3 +138,12 @@
   letter-spacing: 0.06em;
   color: var(--silo-color-text-lo);
 }
+
+/* While any menu is open, embedded frames stop taking pointer events so a
+ * click inside one reaches the host's outside-click handler and dismisses the
+ * menu. An <iframe> is its own browsing context — without this, a click in a
+ * webview panel is invisible to the host and the menu stays up. Set by
+ * <Menus>; see the comment there. */
+body[data-silo-menu-open] iframe {
+  pointer-events: none;
+}

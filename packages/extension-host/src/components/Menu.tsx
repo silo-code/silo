@@ -124,7 +124,20 @@ export function Menu({
 
   // Move focus into the menu on open: keyboard users land on the first row, and
   // the menu becomes the key target so the rest of this navigation works.
+  //
+  // Deferred until the menu is **placed and visible**, not done on mount. A
+  // menu renders `visibility: hidden` for its first paint while it measures
+  // itself, and WebKit refuses to focus a hidden node — so focusing on mount
+  // silently does nothing. That is survivable when focus was already somewhere
+  // in this document (the keyboard handlers are bound on `document`, so they
+  // still see the keys), and fatal when it was not: a menu opened from a
+  // cross-origin `<iframe>` — any webview panel — leaves real input focus
+  // inside that frame, where no host listener can ever reach it. Escape then
+  // does nothing and the menu cannot be dismissed from the keyboard at all.
+  const focusedRef = useRef(false);
   useEffect(() => {
+    if (!pos.visible || focusedRef.current) return;
+    focusedRef.current = true;
     const first = menuNavIndex(items, 0, "Home");
     if (first != null) {
       setActiveIdx(first);
@@ -132,9 +145,9 @@ export function Menu({
     } else {
       ref.current?.focus();
     }
-    // Mount only: re-running on `items` identity changes would steal focus mid-use.
+    // Once per open: `items` identity changes must not steal focus mid-use.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [pos.visible]);
 
   // Restore focus to the opener (e.g. the anchor button) when the whole tree
   // closes, in the two cases where focus is "ours" to give back: focus is still
