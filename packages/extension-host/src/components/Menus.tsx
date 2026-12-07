@@ -22,6 +22,23 @@ export function Menus() {
     installMenuGlobals();
   }, []);
 
+  // Make every embedded frame inert while a menu is open.
+  //
+  // `useMenuDismiss` catches outside clicks with a `mousedown` listener on the
+  // host `document`. An `<iframe>` is its own browsing context, so a click
+  // inside one never reaches that listener — the menu simply stays up until
+  // the user happens to click host chrome. Any webview panel hits this.
+  //
+  // Suppressing pointer events on frames hands that click to the host, where
+  // the existing dismiss path closes the menu. It also stops the click from
+  // activating something in the embedded page, which is what you want from a
+  // click that is dismissing a menu.
+  useEffect(() => {
+    if (!menu) return;
+    document.body.setAttribute("data-silo-menu-open", "");
+    return () => document.body.removeAttribute("data-silo-menu-open");
+  }, [menu]);
+
   const onSelect = useCallback((item: MenuItem) => {
     closeMenu();
     void item.run?.();
