@@ -1,5 +1,12 @@
 # @silo-code/sdk
 
+## [0.65.0](https://github.com/silo-code/silo/compare/sdk-v0.64.0...sdk-v0.65.0) (2026-12-07)
+
+
+### Features
+
+* **sdk:** unify link context menus on one "link" surface ([#685](https://github.com/silo-code/silo/issues/685)) ([0416198](https://github.com/silo-code/silo/commit/04161984c983928c129aece8c04f9aeb64c6700d))
+
 ## [0.64.0](https://github.com/silo-code/silo/compare/sdk-v0.63.2...sdk-v0.64.0) (2026-12-04)
 
 
