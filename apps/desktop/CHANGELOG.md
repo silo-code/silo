@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.85.0](https://github.com/silo-code/silo/compare/silo-v0.84.0...silo-v0.85.0) (2026-12-07)
+
+
+### Features
+
+* **agents-chat-panel:** accept a draft pushed into an open tab ([#689](https://github.com/silo-code/silo/issues/689)) ([9506b9f](https://github.com/silo-code/silo/commit/9506b9fd01e22f24042a2c272fe70823e8da777d))
+
+
+### Bug Fixes
+
+* **menus:** dismiss a menu opened over a webview panel ([#688](https://github.com/silo-code/silo/issues/688)) ([d8d205b](https://github.com/silo-code/silo/commit/d8d205b4de04e9f32c337276c86e0aaa23c4a289))
+
 ## [0.84.0](https://github.com/silo-code/silo/compare/silo-v0.83.0...silo-v0.84.0) (2026-12-07)
 
 
