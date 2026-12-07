@@ -5,6 +5,7 @@ type MenuSurface =
   | "explorer/item"
   | "editor/tab"
   | "terminal/tab"
+  | "link"
   | "terminal/link"
   | "panel/tab"
   | "workspace";

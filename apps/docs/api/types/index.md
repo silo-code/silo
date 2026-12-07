@@ -46,6 +46,7 @@ the published reference is exactly this surface — no more, no less.
 - [MenuId](type-aliases/MenuId.md)
 - [MenuItemContribution](interfaces/MenuItemContribution.md)
 - [MenuSurface](type-aliases/MenuSurface.md)
+- [LinkSource](type-aliases/LinkSource.md)
 - [MenuContext](interfaces/MenuContext.md)
 - [ContextMenuContribution](interfaces/ContextMenuContribution.md)
 - [Keybinding](interfaces/Keybinding.md)
@@ -61,6 +62,7 @@ the published reference is exactly this surface — no more, no less.
 - [MenuItem](interfaces/MenuItem.md)
 - [MenuSeparator](interfaces/MenuSeparator.md)
 - [MenuHeader](interfaces/MenuHeader.md)
+- [MenuContributions](interfaces/MenuContributions.md)
 - [MenuEntry](type-aliases/MenuEntry.md)
 - [ShowMenuOptions](interfaces/ShowMenuOptions.md)
 

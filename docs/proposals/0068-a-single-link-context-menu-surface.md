@@ -1,5 +1,5 @@
 ---
-status: draft
+status: implemented
 created: 2026-12-04
 ---
 
@@ -8,161 +8,173 @@ created: 2026-12-04
 ## Summary
 
 Replace the terminal-specific `"terminal/link"` context-menu surface with a
-single `"link"` surface that every link-rendering surface in Silo dispatches
-to. An extension registers "Open in Local Web Viewer" once and it appears on
-links in the terminal, in the Chat transcript, and in whatever renders links
-next — instead of registering once per host and silently missing the ones that
-didn't exist yet.
+single `"link"` surface that every built-in link-rendering surface dispatches
+to, and give non-privileged panels a declarative way to merge contributed rows
+into their own menus. An extension registers "Open in Local Web Viewer" once
+and it appears on links in the terminal and in the Chat transcript.
+
+This unifies the **host's** link surfaces. It does not make menu surfaces
+extension-definable — see "What this deliberately does not do".
 
 ## Motivation
 
-Right-clicking a URL in a terminal offers "Open in Local Web Viewer". Right-
-clicking the same URL in the Chat transcript does not. Both render the same
-link, detected by the same kinds (`"url"` / `"path"`), under the same
-activation contract — [ADR 0027](../decisions/0027-terminal-link-policy.md) —
-and the user reasonably expects the same menu.
+Right-clicking a URL in a terminal offers "Open in Local Web Viewer".
+Right-clicking the same URL in the Chat transcript offers nothing. Both render
+the same link, detected with the same kinds (`"url"` / `"path"`), under the
+same activation contract — [ADR 0027](../decisions/0027-terminal-link-policy.md).
 
-Two independent things block it, and only one of them is an SDK concern.
+Two independent things blocked it.
 
-**The surface is named for its host.** `MenuSurface` is a closed union of six
-string literals, and `"terminal/link"`'s target type is
+**The surface was named for its host.** `"terminal/link"`'s target was
 `{ terminalId: string; kind: "url" | "path"; text: string }`. A chat link has
-no `terminalId`. The Chat panel cannot route to that surface without inventing
-one and lying to every handler already registered against it.
+no `terminalId`, so the Chat panel could not dispatch to that surface without
+inventing one and lying to every handler already registered.
 
-**The Chat panel collects no contributions at all.** The terminal calls
-`contextMenuEntriesFor("terminal/link", …)` (`TerminalPanel.tsx:1307`) and
-merges the result. `buildChatSelectionMenu`
-(`packages/extensions-silo/src/agents-chat-panel/selection-menu.ts`) is a pure
-builder returning a fixed array — Open Link, Copy Link, Copy, Select All,
-Clear Session — with no contribution step. That half is a host fix needing no
-SDK change at all.
+**The read side was privileged.** `contextMenuEntriesFor` is exported on
+`@silo-code/extension-host/internal` — `core.*` only — on the reasoning that
+"building the merged menu rows for a surface is a core-extension concern (the
+built-in surface owns its menu and appends these)". That assumed every
+built-in surface lives in `core.*`. The Chat transcript is a built-in surface
+in `extensions-silo`, which depends on `@silo-code/sdk` alone, so it could not
+read contributions at all. The terminal only manages it because
+`extensions-core` is inside the privileged graph.
 
-The naming is already costing us. `link-policy.ts` in the Chat panel opens
-with a comment saying it is copied verbatim from the terminal's
-`terminal-link-policy.ts` "because silo.\* cannot import that package" — and
-it exports an identical `ChatLinkKind = "url" | "path"`. The shared link
-contract ADR 0027 describes is real; the surface name is the only thing
-pretending it is a terminal feature.
-
-Adding `"chat/link"` alongside `"terminal/link"` would fix today's complaint
-and guarantee tomorrow's: every new link-rendering surface would mean another
-`MenuContext` key, another SDK release, and another round of extensions
-re-registering to catch up. [RFC 0013](./0013-context-menu-contributions.md)
-already carries a "implemented, one surface short" banner for exactly this
-kind of drift.
+The duplication was already visible: `agents-chat-panel/link-policy.ts` is a
+verbatim copy of the terminal's `terminal-link-policy.ts`, carrying a comment
+that says it is copied "because silo.\* cannot import that package", and it
+exports an identical `ChatLinkKind = "url" | "path"`. The shared link contract
+ADR 0027 describes is real; only the surface name treated links as a terminal
+feature.
 
 ## Design
 
-### The surface
-
-One key replaces `"terminal/link"` in `MenuContext`:
+### The `link` surface
 
 ```ts
-"link": {
-  /** What the link points at — the kind every link provider already reports. */
-  kind: "url" | "path";
-  /** The literal URL or path text. */
-  text: string;
-  /** Where the link was rendered, for handlers that need to scope or resolve. */
-  source: LinkSource;
-};
-```
+"link": { kind: "url" | "path"; text: string; source: LinkSource };
 
-`LinkSource` is a discriminated union, open to extension by adding a member:
-
-```ts
-type LinkSource =
+export type LinkSource =
   | { surface: "terminal"; terminalId: string }
-  | { surface: "chat"; panelId: string; sessionId?: string }
-  | { surface: "panel"; panelId: string; kindId: string };
+  | { surface: "chat"; sessionId?: string };
 ```
 
-The discriminant carries what the old `terminalId` carried, without making it
-a required field of every link everywhere. A handler that only wants the URL —
-the Local Web Viewer case — reads `text` and ignores `source` entirely. A
-handler that genuinely needs the terminal narrows on
-`source.surface === "terminal"`.
+Host identity moves into a discriminated union rather than a bare
+`terminalId`. A handler that only wants the URL reads `text` and ignores
+`source` — the Local Web Viewer case, and why it now works in both surfaces
+from one registration. A handler resolving a relative `"path"` narrows on the
+discriminant to find the working directory it resolves against, which only the
+host knows.
 
-This matters for `path` links in particular: resolving a relative path needs a
-cwd, and the cwd comes from the source. Keeping that in the union rather than
-flattening it keeps the resolution honest per surface.
+`LinkSource` carries no `panelId` for chat. `DockPanelApi` does not expose a
+panel's own id, and the session — not the panel — is what a chat link resolves
+against. A `"panel"` member was considered and left out: nothing dispatches
+one, and a union member no surface produces is a `when` clause that can never
+fire.
 
-### Dispatch sites
+### Merging contributions from a non-privileged panel
 
-- **Terminal** — `TerminalPanel.tsx` changes its `contextMenuEntriesFor` call
-  from `"terminal/link"` to `"link"` and wraps its id as
-  `{ surface: "terminal", terminalId }`.
-- **Chat** — `buildChatSelectionMenu` gains a `contributed?: MenuEntry[]`
-  input, and `AcpChatPanel.tsx` supplies
-  `contextMenuEntriesFor("link", { kind, text, source: { surface: "chat", … } })`.
-  The builder stays pure: it receives the already-built rows rather than
-  reaching into the host registry, preserving its unit-testability.
+`ShowMenuOptions` gains `contribute`, and `MenuEntry` gains a
+`{ type: "contributions" }` placeholder:
 
-Placement follows the terminal's existing convention — contributed rows in
-their own group, separated, below the built-in Open/Copy pair and above the
-generic Copy / Select All block.
+```ts
+ctx.ui.showMenu({
+  items: [openLink, copyLink, { type: "contributions" }, sep, ...generic],
+  contribute: { surface: "link", target: { kind, text, source } },
+});
+```
+
+The caller says _where_ the rows go; the host decides _what_ they are and how
+they are grouped. The read side stays private, which keeps the two reasons it
+was private intact: menu rows carry live `run` closures (handing an extension
+an array of them is what RFC 0013's "serializable-boundary" rejection exists to
+prevent), and grouping is only consistent while one place applies it.
+
+This follows the precedent set for toolbars under RFC 0039: when a dock panel
+outside the privileged graph needed contributed toolbar items, `Breadcrumb`
+and `ContributedToolbar` moved _into the host_ so the chrome is drawn **for**
+the panel, and the read side stayed private. Context menus are an easier case
+— `ctx.ui.showMenu` is already a host call, so the merge happens where the
+rendering already happens and no new boundary crossing is introduced.
+
+An empty expansion leaves the menu exactly as it looked before contributions
+existed: the placeholder is removed, a separator the caller wrote is kept
+(it divides _their_ groups), and only separators left doubled or stranded at
+an edge are tidied away.
+
+`ShowMenuOptions<S extends MenuSurface = MenuSurface>` is generic so that
+loosening `surface` later — when surfaces stop being a closed host-owned union
+— is additive rather than breaking.
 
 ### Deprecation
 
-`"terminal/link"` is published and third-party extensions use it (the Local
-Web Viewer being the one we know of). It stays working:
+`"terminal/link"` keeps working, unchanged, for everything registered against
+it:
 
-1. `"terminal/link"` remains in `MenuSurface`, marked `@deprecated` in TSDoc
-   pointing at `"link"`.
+1. It stays in `MenuSurface`, `@deprecated` in TSDoc, pointing at `"link"`.
 2. `contextMenuEntriesFor("link", target)` also collects contributions
-   registered against `"terminal/link"`, but only for a target whose source is
-   a terminal, adapting it back to the old `{ terminalId, kind, text }` shape.
-   Old registrations keep seeing the shape they were typed against; they simply
-   never fire for non-terminal links, which is exactly today's behavior.
-3. Removal is a separate, later change once the registry shows no published
-   extension still registering the old surface.
+   registered against `"terminal/link"`, but only when
+   `target.source.surface === "terminal"`, adapting the target back to the old
+   `{ terminalId, kind, text }` shape — so a legacy `when` and a legacy command
+   both see the shape they were typed against, and neither fires for a
+   non-terminal link. Net effect for an un-migrated extension: exactly today's
+   behavior.
+3. Legacy rows are appended below migrated ones with a separator between, since
+   the two sets are grouped independently and a deprecated row sorting above a
+   migrated one would be surprising.
+4. Removal is a later change, once the registry shows no published extension
+   registering the old surface.
 
-No extension breaks, and no extension is _required_ to update — updating is
-what buys them the new surfaces.
+### What this deliberately does not do
 
-### Scope note
+Menu surfaces remain a **closed, host-owned** union. A third-party panel that
+renders links still cannot have a contributable link menu of its own — it can
+_consume_ contributions for a host surface via `contribute`, but it cannot
+_declare_ a surface others contribute to.
 
-This RFC does not add link _detection_ anywhere. It only unifies the
-contribution point for links already detected and already rendered with a
-context menu.
+That is the larger version of this problem and wants its own RFC: namespaced,
+extension-declared surfaces (`<extensionId>/<name>`), whose hard part is what
+`MenuContext`'s typed target map means for a surface the host does not know.
+The `contribute` design above is forward-compatible with it — the host is
+already the party doing the merge.
 
 ## Alternatives considered
 
-**Add `"chat/link"` and leave `"terminal/link"` alone.** Smallest diff, ships
-fastest, breaks nothing. Rejected as the primary design because it is the
-pattern that produced the problem: N surfaces means an extension must know and
-enumerate every host, and each new one is an SDK release plus an ecosystem-wide
-re-registration. It also leaves the ADR 0027 shared-contract story only
-half-expressed in the API. Worth reconsidering only if the deprecation path
-below proves more expensive than expected.
+**Add `"chat/link"` and leave `"terminal/link"` alone.** Smallest diff, breaks
+nothing. Rejected: it is the pattern that produced the problem. N surfaces
+means an extension must enumerate every host, and each new one is an SDK
+release plus an ecosystem-wide re-registration.
+[RFC 0013](./0013-context-menu-contributions.md) already carries an
+"implemented, one surface short" banner from the same drift.
 
-**Let the Chat panel dispatch to `"terminal/link"` with a synthetic
-`terminalId`.** No SDK change, which is genuinely tempting. Rejected: it makes
-a documented field a lie, and any handler that uses `terminalId` to resolve a
-cwd or focus a terminal would misbehave in a way that is very hard to trace
-back. It also permanently cements a misnomer.
+**Dispatch `"terminal/link"` from Chat with a synthetic `terminalId`.** No SDK
+change. Rejected: it makes a documented field a lie, and a handler using
+`terminalId` to resolve a cwd or focus a terminal would misbehave in a way that
+is hard to trace back.
 
-**A wildcard or hierarchical surface match (`"*/link"`).** Lets an extension
-subscribe to a family without the host enumerating members. Rejected as
-over-general for six surfaces: it weakens the per-surface target typing that
-is the main thing RFC 0013 got right, and the typed `LinkSource` union gets
-the same reach with ordinary narrowing.
+**Make the read side (`contextMenuEntriesFor`) public.** Simplest possible fix
+for the Chat half, and it mirrors what the terminal already does. Rejected for
+the two reasons the read side was private in the first place — live closures
+crossing the boundary, and grouping consistency — and because the toolbar
+precedent had already answered the same question the other way.
 
-**Make the Chat panel collect contributions but add no surface.** Half the
-work, and useless on its own — there would be nothing registered for it to
-collect.
+**Wildcard surface matching (`"*/link"`).** Lets an extension subscribe to a
+family without the host enumerating members. Rejected as over-general for six
+surfaces: it weakens the per-surface target typing RFC 0013 got right, and the
+typed `LinkSource` union reaches the same place with ordinary narrowing.
 
 ## Decision
 
-Not yet decided. Open questions for review:
+Accepted and implemented.
 
-1. **Is `LinkSource` worth the union, or should `source` just be
-   `{ surface: string; id: string }`?** The union is more precise and narrows
-   well, but it means every new link host edits a published type — a smaller
-   version of the problem this RFC is solving.
-2. **Should `"panel"` be in `LinkSource` from day one?** Nothing dispatches it
-   yet. Including it signals intent; omitting it keeps the union honest about
-   what actually exists.
-3. **How long does the `"terminal/link"` shim live?** Proposed: until the
-   registry shows zero published consumers, re-checked at each SDK minor.
+- `"link"` + `LinkSource` added to `MenuSurface` / `MenuContext`;
+  `"terminal/link"` deprecated with the compatibility shim above.
+- `ShowMenuOptions.contribute` + the `MenuContributions` placeholder added, so
+  a panel outside the privileged graph can offer contributed rows.
+- The terminal dispatches `"link"`; the Chat transcript merges contributions
+  into its selection menu.
+- Local Web Viewer's "Open in Local Web Viewer" reaches chat links once it
+  re-registers on `"link"` — a change in `silo-code/silo-extensions`, not here.
+  Until it does, its existing `"terminal/link"` registration keeps working in
+  terminals via the shim.
+
+Open for a successor RFC: extension-declared menu surfaces.

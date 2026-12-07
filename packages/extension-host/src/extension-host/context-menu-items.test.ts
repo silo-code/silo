@@ -4,13 +4,22 @@ import {
   listContextMenuItems,
   onContextMenuItemsChange,
   buildContextMenuEntries,
+  contextMenuEntriesFor,
+  expandContributionPlaceholders,
 } from "./context-menu-items";
 import type {
   ContextKeys,
   ContextMenuContribution,
+  MenuContext,
+  MenuEntry,
   MenuItem,
   Workspace,
 } from "@silo-code/sdk";
+
+/** Render entries as comparable strings — `<type>` for non-item rows. */
+function entryLabels(entries: MenuEntry[]): string[] {
+  return entries.map((e) => ("type" in e ? `<${e.type}>` : e.label));
+}
 
 function workspaceItem(
   command: string,
@@ -210,5 +219,192 @@ describe("buildContextMenuEntries", () => {
       contribution("a.visible", { group: "2_second" }),
     ]);
     expect(labels(entries)).toEqual(["label:a.visible"]);
+  });
+});
+
+describe("expandContributionPlaceholders", () => {
+  const row = (label: string): MenuItem => ({ label, run: () => {} });
+
+  it("splices contributed rows in at the placeholder", () => {
+    const out = expandContributionPlaceholders(
+      [
+        row("Open"),
+        { type: "contributions" },
+        { type: "separator" },
+        row("Copy"),
+      ],
+      [row("Open in Viewer")],
+    );
+    expect(entryLabels(out)).toEqual([
+      "Open",
+      "Open in Viewer",
+      "<separator>",
+      "Copy",
+    ]);
+  });
+
+  it("appends after a separator when the caller left no placeholder", () => {
+    const out = expandContributionPlaceholders(
+      [row("Open"), row("Copy")],
+      [row("Open in Viewer")],
+    );
+    expect(entryLabels(out)).toEqual([
+      "Open",
+      "Copy",
+      "<separator>",
+      "Open in Viewer",
+    ]);
+  });
+
+  it("removes the placeholder but keeps the caller's own separator", () => {
+    // The separator divides the caller's *own* groups (link actions from
+    // clipboard actions), so an empty expansion must leave the menu looking
+    // exactly as it did before contributions existed.
+    const out = expandContributionPlaceholders(
+      [
+        row("Open"),
+        { type: "contributions" },
+        { type: "separator" },
+        row("Copy"),
+      ],
+      [],
+    );
+    expect(entryLabels(out)).toEqual(["Open", "<separator>", "Copy"]);
+  });
+
+  it("collapses the doubled separator an empty expansion leaves behind", () => {
+    const out = expandContributionPlaceholders(
+      [
+        row("Open"),
+        { type: "separator" },
+        { type: "contributions" },
+        { type: "separator" },
+        row("Copy"),
+      ],
+      [],
+    );
+    expect(entryLabels(out)).toEqual(["Open", "<separator>", "Copy"]);
+  });
+
+  it("never leaves two separators in a row, or one at either end", () => {
+    const out = expandContributionPlaceholders(
+      [
+        { type: "separator" },
+        row("Open"),
+        { type: "separator" },
+        { type: "contributions" },
+        { type: "separator" },
+        row("Copy"),
+        { type: "separator" },
+      ],
+      [],
+    );
+    expect(entryLabels(out)).toEqual(["Open", "<separator>", "Copy"]);
+  });
+
+  it("leaves a menu with neither placeholder nor contributions untouched", () => {
+    const items: MenuEntry[] = [
+      row("Open"),
+      { type: "separator" },
+      row("Copy"),
+    ];
+    expect(entryLabels(expandContributionPlaceholders(items, []))).toEqual([
+      "Open",
+      "<separator>",
+      "Copy",
+    ]);
+  });
+});
+
+describe('contextMenuEntriesFor: deprecated "terminal/link" shim', () => {
+  function linkTarget(
+    source: MenuContext["link"]["source"],
+  ): MenuContext["link"] {
+    return { kind: "url", text: "https://example.com", source };
+  }
+
+  it("fires a legacy terminal/link contribution for a terminal-sourced link", () => {
+    const d = registerContextMenuItem({
+      surface: "terminal/link",
+      command: "legacy.open",
+      label: "Legacy Open",
+    });
+    try {
+      const entries = contextMenuEntriesFor(
+        "link",
+        linkTarget({ surface: "terminal", terminalId: "t1" }),
+      );
+      expect(entryLabels(entries)).toEqual(["Legacy Open"]);
+    } finally {
+      d.dispose();
+    }
+  });
+
+  it("does not fire it for a link sourced anywhere else", () => {
+    const d = registerContextMenuItem({
+      surface: "terminal/link",
+      command: "legacy.open",
+      label: "Legacy Open",
+    });
+    try {
+      const entries = contextMenuEntriesFor(
+        "link",
+        linkTarget({ surface: "chat", sessionId: "s1" }),
+      );
+      expect(entries).toEqual([]);
+    } finally {
+      d.dispose();
+    }
+  });
+
+  it("passes the legacy target shape, not the new one, to a legacy when()", () => {
+    const seen: unknown[] = [];
+    const d = registerContextMenuItem({
+      surface: "terminal/link",
+      command: "legacy.open",
+      label: "Legacy Open",
+      when: (_keys, target) => {
+        seen.push(target);
+        return true;
+      },
+    });
+    try {
+      contextMenuEntriesFor(
+        "link",
+        linkTarget({ surface: "terminal", terminalId: "t7" }),
+      );
+      expect(seen).toEqual([
+        { terminalId: "t7", kind: "url", text: "https://example.com" },
+      ]);
+    } finally {
+      d.dispose();
+    }
+  });
+
+  it("separates migrated rows from legacy ones, migrated first", () => {
+    const migrated = registerContextMenuItem({
+      surface: "link",
+      command: "new.open",
+      label: "New Open",
+    });
+    const legacy = registerContextMenuItem({
+      surface: "terminal/link",
+      command: "legacy.open",
+      label: "Legacy Open",
+    });
+    try {
+      const entries = contextMenuEntriesFor(
+        "link",
+        linkTarget({ surface: "terminal", terminalId: "t1" }),
+      );
+      expect(entryLabels(entries)).toEqual([
+        "New Open",
+        "<separator>",
+        "Legacy Open",
+      ]);
+    } finally {
+      migrated.dispose();
+      legacy.dispose();
+    }
   });
 });

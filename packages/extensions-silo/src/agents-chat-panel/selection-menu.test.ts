@@ -43,6 +43,9 @@ describe("buildChatSelectionMenu", () => {
     expect(items.map((e) => ("label" in e ? e.label : `<${e.type}>`))).toEqual([
       "Open Link",
       "Copy Link",
+      // Where extension rows for the "link" surface land. The host expands or
+      // removes this before the menu renders (RFC 0068).
+      "<contributions>",
       "<separator>",
       "Copy",
       "Select All",

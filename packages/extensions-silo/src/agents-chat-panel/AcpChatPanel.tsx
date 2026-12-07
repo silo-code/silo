@@ -3287,6 +3287,22 @@ export function AcpChatPanel({
         e.target instanceof Element ? chatLinkCandidates(e.target) : undefined;
       void ctx.ui.showMenu({
         at: { x: e.clientX, y: e.clientY },
+        // A link here is the same thing as a link in a terminal, so it offers
+        // the same extension rows (RFC 0068). The host collects and groups
+        // them; this panel only says where they go, via the
+        // `{ type: "contributions" }` placeholder the builder emits.
+        ...(link
+          ? {
+              contribute: {
+                surface: "link" as const,
+                target: {
+                  kind: link.kind,
+                  text: link.text,
+                  source: { surface: "chat" as const, sessionId },
+                },
+              },
+            }
+          : {}),
         items: buildChatSelectionMenu({
           selection,
           link,
@@ -3313,7 +3329,7 @@ export function AcpChatPanel({
         }),
       });
     },
-    [ctx, openChatLink, cmdKey, isMac, canReset, requestReset],
+    [ctx, openChatLink, cmdKey, isMac, canReset, requestReset, sessionId],
   );
 
   // ⌘⇧K / Ctrl+Shift+K anywhere in the panel, including the composer — a

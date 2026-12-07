@@ -226,9 +226,18 @@ export function Menu({
     >
       {items.map((entry, i) => {
         if (!isItem(entry)) {
-          return entry.type === "separator" ? (
-            <div key={i} className="silo-menu-separator" role="separator" />
-          ) : (
+          if (entry.type === "separator") {
+            return (
+              <div key={i} className="silo-menu-separator" role="separator" />
+            );
+          }
+          // `showMenu` expands every "contributions" placeholder before the
+          // menu reaches here (RFC 0068), so this is unreachable in practice —
+          // rendering nothing keeps the union exhaustive rather than letting a
+          // stray marker fall through to the header branch and crash on a
+          // missing `label`.
+          if (entry.type === "contributions") return null;
+          return (
             <div key={i} className="silo-menu-header">
               {entry.label}
             </div>

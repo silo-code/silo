@@ -1,5 +1,10 @@
 import type { ReactNode } from "react";
-import type { Disposable } from "./types";
+import type {
+  ContextMenuContribution,
+  Disposable,
+  MenuContext,
+  MenuSurface,
+} from "./types";
 
 // `ctx.ui` — the user-interaction domain (public contract). The host renders the
 // chrome; extensions ask. Native OS dialogs, toast notifications, themed menus,
@@ -265,13 +270,35 @@ export interface MenuHeader {
 }
 
 /**
- * One entry in a menu — an actionable {@link MenuItem}, a {@link MenuSeparator},
- * or a {@link MenuHeader}.
+ * A placeholder marking where {@link ShowMenuOptions.contribute | contributed}
+ * rows belong. The host replaces it with the registered contributions for that
+ * surface — grouped, ordered, and separated the same way in every menu — and
+ * drops it when there are none, tidying away any separator that would be left
+ * doubled or stranded at an edge.
+ *
+ * You say *where*; the host decides *what* and *how it is grouped*. Without
+ * this entry contributed rows are appended after the last row. Ignored when
+ * `contribute` is absent.
  *
  * @category Registration
  * @public
  */
-export type MenuEntry = MenuItem | MenuSeparator | MenuHeader;
+export interface MenuContributions {
+  type: "contributions";
+}
+
+/**
+ * One entry in a menu — an actionable {@link MenuItem}, a {@link MenuSeparator},
+ * a {@link MenuHeader}, or the {@link MenuContributions} placeholder.
+ *
+ * @category Registration
+ * @public
+ */
+export type MenuEntry =
+  | MenuItem
+  | MenuSeparator
+  | MenuHeader
+  | MenuContributions;
 
 /**
  * Options for {@link UiService.showMenu}. Position resolves in the order
@@ -281,9 +308,31 @@ export type MenuEntry = MenuItem | MenuSeparator | MenuHeader;
  * @category Registration
  * @public
  */
-export interface ShowMenuOptions {
+export interface ShowMenuOptions<S extends MenuSurface = MenuSurface> {
   /** The rows to show, top to bottom. */
   items: MenuEntry[];
+  /**
+   * Merge the registered {@link ContextMenuContribution | context-menu
+   * contributions} for a built-in surface into this menu. The host collects
+   * them, evaluates each `when` against `target`, groups and orders them, and
+   * splices them in at your {@link MenuContributions} placeholder (or appends
+   * them when there is none).
+   *
+   * This is how a surface that *isn't* part of the privileged host graph
+   * offers contributed rows: declare what the menu is about and let the host
+   * merge, rather than reading the contribution registry yourself. Reading it
+   * is deliberately not public — the rows carry live handlers, and grouping
+   * stays consistent only while one place applies it.
+   *
+   * ```ts
+   * ctx.ui.showMenu({
+   *   at: { x: e.clientX, y: e.clientY },
+   *   items: [openLink, copyLink, { type: "contributions" }, ...generic],
+   *   contribute: { surface: "link", target: { kind, text, source } },
+   * });
+   * ```
+   */
+  contribute?: { surface: S; target: MenuContext[S] };
   /** Explicit viewport point — e.g. a right-click's `clientX`/`clientY`. */
   at?: { x: number; y: number };
   /** Anchor element to hang the menu off (for a button dropdown). */
@@ -423,7 +472,9 @@ export interface UiService {
    * ctx.ui.showMenu({ items, anchor: buttonEl });
    * ```
    */
-  showMenu(opts: ShowMenuOptions): Promise<void>;
+  showMenu<S extends MenuSurface = MenuSurface>(
+    opts: ShowMenuOptions<S>,
+  ): Promise<void>;
   /**
    * Pop a host-rendered confirm dialog and resolve to the user's choice —
    * `true` for confirm, `false` for cancel. Always dismissible: `Escape` and

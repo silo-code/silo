@@ -117,13 +117,102 @@ export function contextMenuEntriesFor<S extends MenuSurface>(
   surface: S,
   target: MenuContext[S],
 ): MenuEntry[] {
-  return buildContextMenuEntries(
+  const resolveLabel = (command: string) =>
+    commandRegistry.get(command)?.label ?? command;
+  const dispatch = (command: string, t: unknown) => {
+    executeCommand(command, t);
+  };
+
+  const entries = buildContextMenuEntries(
     listContextMenuItems(surface),
     contextKeys,
     target,
-    (command) => commandRegistry.get(command)?.label ?? command,
-    (command, t) => {
-      executeCommand(command, t);
-    },
+    resolveLabel,
+    dispatch,
   );
+
+  // Back-compat for the deprecated `"terminal/link"` surface (RFC 0068).
+  // Contributions registered against it predate the unified `"link"` surface
+  // and are typed for `{ terminalId, kind, text }`, so they are evaluated and
+  // dispatched with *that* shape — never the new one — and only when the link
+  // actually came from a terminal. Net effect for an un-migrated extension:
+  // exactly today's behavior, nothing more.
+  if (surface === "link") {
+    const link = target as MenuContext["link"];
+    if (link.source.surface === "terminal") {
+      const legacyTarget: MenuContext["terminal/link"] = {
+        terminalId: link.source.terminalId,
+        kind: link.kind,
+        text: link.text,
+      };
+      const legacy = buildContextMenuEntries(
+        listContextMenuItems("terminal/link"),
+        contextKeys,
+        legacyTarget,
+        resolveLabel,
+        dispatch,
+      );
+      if (legacy.length > 0) {
+        // Appended rather than interleaved: the two sets are grouped
+        // independently, and a deprecated row sorting above a migrated one
+        // would be surprising.
+        return entries.length > 0
+          ? [...entries, { type: "separator" }, ...legacy]
+          : legacy;
+      }
+    }
+  }
+
+  return entries;
+}
+
+/**
+ * Splice `contributed` into `items` at the `{ type: "contributions" }`
+ * placeholder, or append it when there is none (RFC 0068). Pure — the host's
+ * `showMenu` calls this after collecting rows for `ShowMenuOptions.contribute`.
+ *
+ * Placeholders always come out, even with nothing to put there, so a caller
+ * can leave one in unconditionally. A separator the caller wrote stays — it
+ * divides *their* groups, and an empty expansion should leave the menu
+ * looking as it did before contributions existed. Only separators that an
+ * empty expansion renders meaningless are dropped: doubled ones, and any left
+ * at either end.
+ */
+export function expandContributionPlaceholders(
+  items: MenuEntry[],
+  contributed: MenuEntry[],
+): MenuEntry[] {
+  const hasPlaceholder = items.some(
+    (i) => "type" in i && i.type === "contributions",
+  );
+
+  const expanded: MenuEntry[] = [];
+  for (const item of items) {
+    if ("type" in item && item.type === "contributions") {
+      expanded.push(...contributed);
+    } else {
+      expanded.push(item);
+    }
+  }
+  if (!hasPlaceholder && contributed.length > 0) {
+    if (expanded.length > 0) expanded.push({ type: "separator" });
+    expanded.push(...contributed);
+  }
+
+  return tidySeparators(expanded);
+}
+
+/** Drop leading, trailing, and consecutive separators. */
+function tidySeparators(items: MenuEntry[]): MenuEntry[] {
+  const isSeparator = (i: MenuEntry) => "type" in i && i.type === "separator";
+  const out: MenuEntry[] = [];
+  for (const item of items) {
+    if (isSeparator(item)) {
+      if (out.length === 0) continue;
+      if (isSeparator(out[out.length - 1])) continue;
+    }
+    out.push(item);
+  }
+  while (out.length > 0 && isSeparator(out[out.length - 1])) out.pop();
+  return out;
 }

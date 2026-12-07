@@ -1,6 +1,6 @@
 # Interface: UiService
 
-Defined in: [packages/sdk/src/ui-service.ts:330](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L330)
+Defined in: [packages/sdk/src/ui-service.ts:379](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L379)
 
 The user-interaction domain, exposed as [ExtensionContext.ui](ExtensionContext.md#ui). The host
 renders the chrome; an extension only asks. Interactions today:
@@ -33,7 +33,7 @@ progress) is planned — see the roadmap.
 pickFolder(opts?): Promise<string | null>;
 ```
 
-Defined in: [packages/sdk/src/ui-service.ts:337](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L337)
+Defined in: [packages/sdk/src/ui-service.ts:386](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L386)
 
 Show the native folder picker. Resolves to the chosen absolute path, or
 `null` if the user cancelled.
@@ -60,7 +60,7 @@ Absolute path to open the dialog at.
 pickFile(opts?): Promise<string | null>;
 ```
 
-Defined in: [packages/sdk/src/ui-service.ts:345](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L345)
+Defined in: [packages/sdk/src/ui-service.ts:394](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L394)
 
 Show the native open-file picker (single selection). Resolves to the chosen
 absolute path, or `null` if the user cancelled.
@@ -93,7 +93,7 @@ Restrict the selectable file types (see [FileFilter](FileFilter.md)).
 savePath(opts?): Promise<string | null>;
 ```
 
-Defined in: [packages/sdk/src/ui-service.ts:356](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L356)
+Defined in: [packages/sdk/src/ui-service.ts:405](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L405)
 
 Show the native save dialog. Resolves to the chosen destination's absolute
 path, or `null` if the user cancelled.
@@ -129,7 +129,7 @@ notify(
    options?): void;
 ```
 
-Defined in: [packages/sdk/src/ui-service.ts:391](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L391)
+Defined in: [packages/sdk/src/ui-service.ts:440](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L440)
 
 Show a transient toast notification to the user. Fire-and-forget — the host
 renders it (and, for `info` / `warn` without actions, auto-dismisses it).
@@ -185,10 +185,10 @@ ctx.ui.notify("error", String(err), {
 ### showMenu()
 
 ```ts
-showMenu(opts): Promise<void>;
+showMenu<S>(opts): Promise<void>;
 ```
 
-Defined in: [packages/sdk/src/ui-service.ts:426](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L426)
+Defined in: [packages/sdk/src/ui-service.ts:475](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L475)
 
 Pop a menu — the same themed primitive behind every context menu and
 dropdown in Silo. Supply the [rows](../type-aliases/MenuEntry.md) and where to place it
@@ -201,11 +201,17 @@ toggles it closed (a second click on a dropdown button dismisses it); opt
 out with [toggle: false](ShowMenuOptions.md#toggle). Resolves once an
 item runs or the menu is dismissed.
 
+#### Type Parameters
+
+##### S
+
+`S` *extends* [`MenuSurface`](../type-aliases/MenuSurface.md) = [`MenuSurface`](../type-aliases/MenuSurface.md)
+
 #### Parameters
 
 ##### opts
 
-[`ShowMenuOptions`](ShowMenuOptions.md)
+[`ShowMenuOptions`](ShowMenuOptions.md)\<`S`\>
 
 #### Returns
 
@@ -238,7 +244,7 @@ ctx.ui.showMenu({ items, anchor: buttonEl });
 confirm(opts): Promise<boolean>;
 ```
 
-Defined in: [packages/sdk/src/ui-service.ts:445](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L445)
+Defined in: [packages/sdk/src/ui-service.ts:496](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L496)
 
 Pop a host-rendered confirm dialog and resolve to the user's choice —
 `true` for confirm, `false` for cancel. Always dismissible: `Escape` and
@@ -276,7 +282,7 @@ if (await ctx.ui.confirm({
 prompt(opts): Promise<string | null>;
 ```
 
-Defined in: [packages/sdk/src/ui-service.ts:456](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L456)
+Defined in: [packages/sdk/src/ui-service.ts:507](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L507)
 
 Pop a host-rendered single-line input dialog and resolve to the entered
 string, or `null` if the user cancelled (`Escape` / backdrop / Cancel).
@@ -306,7 +312,7 @@ if (name !== null) rename(name);
 showModal<T>(render, options?): Promise<T | undefined>;
 ```
 
-Defined in: [packages/sdk/src/ui-service.ts:493](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L493)
+Defined in: [packages/sdk/src/ui-service.ts:544](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L544)
 
 Pop a host-rendered modal around your **own custom content** — the escape
 hatch beyond [confirm](#confirm) / [UiService.prompt \| prompt](#prompt) when you need a form or bespoke layout. The host owns the hard parts
@@ -373,7 +379,7 @@ if (changes) apply(changes);
 confirmWithDontShowAgain(opts): Promise<boolean>;
 ```
 
-Defined in: [packages/sdk/src/ui-service.ts:524](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L524)
+Defined in: [packages/sdk/src/ui-service.ts:575](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L575)
 
 Pop a confirm/info dialog with a persisted "Don't show this again"
 checkbox — the one shape [UiService.confirm](#confirm) has no room for. If
@@ -421,7 +427,7 @@ if (ok) runInstall();
 openExternal(url): Promise<void>;
 ```
 
-Defined in: [packages/sdk/src/ui-service.ts:553](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L553)
+Defined in: [packages/sdk/src/ui-service.ts:604](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L604)
 
 Hand a URL to the operating system — open an `http`/`https` link in the
 user's default browser, or a `mailto:` link in their mail client. The host
@@ -472,7 +478,7 @@ try {
 getActiveSelectionText(): string | null;
 ```
 
-Defined in: [packages/sdk/src/ui-service.ts:568](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L568)
+Defined in: [packages/sdk/src/ui-service.ts:619](https://github.com/silo-code/silo/blob/main/packages/sdk/src/ui-service.ts#L619)
 
 The text currently selected in the **focused surface** — the active editor
 or a focused terminal — or `null` when nothing is selected. Reads the

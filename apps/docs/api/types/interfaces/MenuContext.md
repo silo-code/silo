@@ -1,6 +1,6 @@
 # Interface: MenuContext
 
-Defined in: [packages/sdk/src/types.ts:478](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L478)
+Defined in: [packages/sdk/src/types.ts:504](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L504)
 
 The typed **context object** each [MenuSurface](../type-aliases/MenuSurface.md) passes to an invoked
 command (as its first argument) and to the contribution's
@@ -21,7 +21,7 @@ the workspace's metadata (id, folder, name) wholesale.
 explorer/item: object;
 ```
 
-Defined in: [packages/sdk/src/types.ts:479](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L479)
+Defined in: [packages/sdk/src/types.ts:505](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L505)
 
 #### path
 
@@ -49,7 +49,7 @@ workspaceId: string;
 editor/tab: object;
 ```
 
-Defined in: [packages/sdk/src/types.ts:480](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L480)
+Defined in: [packages/sdk/src/types.ts:506](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L506)
 
 #### editorId
 
@@ -77,7 +77,7 @@ viewId: string;
 terminal/tab: object;
 ```
 
-Defined in: [packages/sdk/src/types.ts:481](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L481)
+Defined in: [packages/sdk/src/types.ts:507](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L507)
 
 #### terminalId
 
@@ -93,25 +93,23 @@ workspaceId: string;
 
 ***
 
-### terminal/link
+### link
 
 ```ts
-terminal/link: object;
+link: object;
 ```
 
-Defined in: [packages/sdk/src/types.ts:489](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L489)
+Defined in: [packages/sdk/src/types.ts:519](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L519)
 
-The right-clicked link's kind (`"url"` for OSC-8/`WebLinksAddon`-detected
-links, `"path"` for Silo's own file-path provider) and its literal text
-(the URL or path string), alongside which terminal it was found in. See
+A right-clicked link, wherever it was rendered — a terminal, the Chat
+transcript, or any built-in surface that shows links. `kind` is `"url"`
+for a web link or `"path"` for a file path; `text` is the literal string;
+[\`source\`](../type-aliases/LinkSource.md) says where it came from. See
 [ADR 0027](https://github.com/silo-code/silo/blob/main/docs/decisions/0027-terminal-link-policy.md)
 for the shared link contract this surface hooks into.
 
-#### terminalId
-
-```ts
-terminalId: string;
-```
+Register here, not on the deprecated `"terminal/link"`, to have an item
+appear on links everywhere rather than in terminals alone.
 
 #### kind
 
@@ -125,6 +123,50 @@ kind: "url" | "path";
 text: string;
 ```
 
+#### source
+
+```ts
+source: LinkSource;
+```
+
+***
+
+### ~~terminal/link~~
+
+```ts
+terminal/link: object;
+```
+
+Defined in: [packages/sdk/src/types.ts:529](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L529)
+
+#### ~~terminalId~~
+
+```ts
+terminalId: string;
+```
+
+#### ~~kind~~
+
+```ts
+kind: "url" | "path";
+```
+
+#### ~~text~~
+
+```ts
+text: string;
+```
+
+#### Deprecated
+
+Use \`"link"\`, which fires for links in
+every surface and carries the same `kind`/`text` plus a
+[LinkSource](../type-aliases/LinkSource.md). Contributions registered here still run, but only for
+links inside a terminal — the host adapts the `"link"` target back to this
+shape when the source is a terminal, so nothing registered against it
+breaks. It is otherwise frozen and will be removed once no published
+extension registers against it.
+
 ***
 
 ### panel/tab
@@ -133,7 +175,7 @@ text: string;
 panel/tab: object;
 ```
 
-Defined in: [packages/sdk/src/types.ts:503](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L503)
+Defined in: [packages/sdk/src/types.ts:543](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L543)
 
 A dock panel's tab, of **any** [DockPanelKind](DockPanelKind.md) — the bundled Chat
 transcript, a web viewer, your own panel. Field-for-field the same shape as
@@ -191,4 +233,4 @@ record exists to name).
 workspace: Workspace;
 ```
 
-Defined in: [packages/sdk/src/types.ts:518](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L518)
+Defined in: [packages/sdk/src/types.ts:558](https://github.com/silo-code/silo/blob/main/packages/sdk/src/types.ts#L558)

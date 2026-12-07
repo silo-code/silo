@@ -456,9 +456,35 @@ export type MenuSurface =
   | "explorer/item" // right-click on a file/folder in the file explorer
   | "editor/tab" // right-click on an editor tab
   | "terminal/tab" // right-click on a terminal tab
-  | "terminal/link" // right-click landing directly on a link inside a terminal
+  | "link" // right-click landing directly on a link, wherever it was rendered
+  | "terminal/link" // deprecated — see MenuContext["terminal/link"]
   | "panel/tab" // right-click on any dock panel's tab, of any kind
   | "workspace"; // right-click on a workspace row in the Workspaces panel
+
+/**
+ * Where a link in the {@link MenuContext | `"link"`} surface was rendered.
+ *
+ * A discriminated union rather than a flat `{ surface, id }` pair so a handler
+ * that needs more than the link text can narrow and get the right fields: a
+ * relative `"path"` link resolves against its host's working directory, and
+ * only the host knows that. A handler that just wants the URL — the common
+ * case — reads {@link MenuContext | `text`} and ignores this entirely.
+ *
+ * @category Registration
+ * @public
+ */
+export type LinkSource =
+  | { surface: "terminal"; terminalId: string }
+  | {
+      surface: "chat";
+      /**
+       * The Agent Session the transcript is connected to, or `undefined`
+       * before one exists. The session — not the panel — is what a chat link
+       * resolves against: its `cwd` is what turns a relative `"path"` link
+       * into a real file.
+       */
+      sessionId?: string;
+    };
 
 /**
  * The typed **context object** each {@link MenuSurface} passes to an invoked
@@ -480,11 +506,25 @@ export interface MenuContext {
   "editor/tab": { editorId: string; filePath: string | null; viewId: string };
   "terminal/tab": { terminalId: string; workspaceId: string };
   /**
-   * The right-clicked link's kind (`"url"` for OSC-8/`WebLinksAddon`-detected
-   * links, `"path"` for Silo's own file-path provider) and its literal text
-   * (the URL or path string), alongside which terminal it was found in. See
+   * A right-clicked link, wherever it was rendered — a terminal, the Chat
+   * transcript, or any built-in surface that shows links. `kind` is `"url"`
+   * for a web link or `"path"` for a file path; `text` is the literal string;
+   * {@link LinkSource | `source`} says where it came from. See
    * {@link https://github.com/silo-code/silo/blob/main/docs/decisions/0027-terminal-link-policy.md | ADR 0027}
    * for the shared link contract this surface hooks into.
+   *
+   * Register here, not on the deprecated `"terminal/link"`, to have an item
+   * appear on links everywhere rather than in terminals alone.
+   */
+  link: { kind: "url" | "path"; text: string; source: LinkSource };
+  /**
+   * @deprecated Use {@link MenuContext | `"link"`}, which fires for links in
+   * every surface and carries the same `kind`/`text` plus a
+   * {@link LinkSource}. Contributions registered here still run, but only for
+   * links inside a terminal — the host adapts the `"link"` target back to this
+   * shape when the source is a terminal, so nothing registered against it
+   * breaks. It is otherwise frozen and will be removed once no published
+   * extension registers against it.
    */
   "terminal/link": { terminalId: string; kind: "url" | "path"; text: string };
   /**
