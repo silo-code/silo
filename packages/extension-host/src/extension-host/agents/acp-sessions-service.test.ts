@@ -17,6 +17,33 @@ const fakeClient = {
   dispose: vi.fn(),
 };
 let captured: AcpClientCallbacks;
+let capturedOptions: { mcpServers?: () => unknown[] } | undefined;
+
+// --- mock Silo's own MCP endpoint (RFC 0070) -------------------------------
+// The real one invokes Rust. What a unit test needs is the connection object
+// the service registers, so the gate it hands over can be driven directly.
+const mcpBind = vi.fn(async (_id: string) => mcpBinding);
+let mcpBinding: { url: string; token: string } | null = {
+  url: "http://127.0.0.1:5/mcp",
+  token: "tok",
+};
+let registeredConnection:
+  | {
+      requestGate: (input: {
+        tool: unknown;
+        args: Record<string, unknown>;
+      }) => Promise<string | undefined>;
+    }
+  | undefined;
+const mcpRelease = vi.fn(async (_id: string) => {});
+vi.mock("./mcp-endpoint", () => ({
+  bindAgentMcp: (id: string) => mcpBind(id),
+  registerAgentMcpConnection: (id: string, conn: never) => {
+    registeredConnection = conn;
+    return { dispose: () => (registeredConnection = undefined) };
+  },
+  releaseAgentMcp: (id: string) => mcpRelease(id),
+}));
 
 const transportCalls: Record<string, unknown>[] = [];
 vi.mock("./acp-transport", () => ({
@@ -44,10 +71,17 @@ vi.mock("./acp-jsonrpc", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./acp-jsonrpc")>();
   return {
     ...actual,
-    createAcpClient: vi.fn((_t: unknown, cb: AcpClientCallbacks) => {
-      captured = cb;
-      return fakeClient;
-    }),
+    createAcpClient: vi.fn(
+      (
+        _t: unknown,
+        cb: AcpClientCallbacks,
+        opts?: { mcpServers?: () => unknown[] },
+      ) => {
+        captured = cb;
+        capturedOptions = opts;
+        return fakeClient;
+      },
+    ),
   };
 });
 
@@ -215,6 +249,11 @@ beforeEach(() => {
   fakeClient.setMode.mockReset().mockResolvedValue(undefined);
   fakeClient.setModel.mockReset().mockResolvedValue(undefined);
   fakeClient.dispose.mockReset();
+  mcpBinding = { url: "http://127.0.0.1:5/mcp", token: "tok" };
+  mcpBind.mockClear();
+  mcpRelease.mockClear();
+  registeredConnection = undefined;
+  capturedOptions = undefined;
 });
 
 describe("connect() gating", () => {
@@ -3611,5 +3650,162 @@ describe("subagent session routing", () => {
       e.message.includes("routing subagent frames"),
     );
     expect(logs).toHaveLength(1);
+  });
+});
+
+// RFC 0070 phase 1 / ADR 0061. Silo hands a verified agent its own MCP tools,
+// and gates each call itself — three of the five agents that support
+// `mcpServers` ask nothing of their own before calling one, so without this a
+// Silo tool would run with nobody consulted.
+describe("Silo-owned agent tools (RFC 0070)", () => {
+  it("offers the endpoint to a verified agent", async () => {
+    await service.connect("claude-chat");
+    expect(mcpBind).toHaveBeenCalledTimes(1);
+    // The id is Silo's own, never the ACP session id: the token has to exist
+    // in the request that mints that id.
+    expect(mcpBind.mock.calls[0][0]).not.toBe("s1");
+    expect(capturedOptions?.mcpServers?.()).toEqual([
+      {
+        type: "http",
+        name: "silo",
+        url: "http://127.0.0.1:5/mcp",
+        headers: [{ name: "Authorization", value: "Bearer tok" }],
+      },
+    ]);
+  });
+
+  // R7. A dead endpoint must look like the app did before this feature, not
+  // like an agent that needs signing in.
+  it("starts the session with no servers when the endpoint is unavailable", async () => {
+    mcpBinding = null;
+    const handle = await service.connect("claude-chat");
+    expect(handle.id).toBe("chat:s1");
+    expect(capturedOptions?.mcpServers?.()).toEqual([]);
+  });
+
+  it("offers nothing to an agent whose support is unverified", async () => {
+    replaceAgentProfiles([
+      {
+        id: "pi-chat",
+        label: "pi (chat)",
+        launch: { interface: "chat", command: "npx", args: ["pi-acp"] },
+        assumedAgentId: "pi",
+      },
+    ]);
+    await service.connect("pi-chat");
+    expect(mcpBind).not.toHaveBeenCalled();
+    expect(capturedOptions?.mcpServers?.()).toEqual([]);
+  });
+
+  describe("the gate", () => {
+    const tool = {
+      name: "silo_echo",
+      permissionTitle: () => 'Silo wants to echo "hi"',
+    };
+
+    async function gate(args: Record<string, unknown> = {}) {
+      return registeredConnection!.requestGate({ tool, args });
+    }
+
+    it("asks through the permission surface the Chat panel already renders", async () => {
+      const handle = await service.connect("claude-chat");
+      const seen: { title: string; options: { optionId: string }[] }[] = [];
+      handle.onPermission((r) =>
+        seen.push({
+          title: r.title,
+          options: r.options as { optionId: string }[],
+        }),
+      );
+      void gate();
+      await Promise.resolve();
+      expect(seen).toHaveLength(1);
+      // Silo's prose, not the agent's — this request did not come from the
+      // agent asking.
+      expect(seen[0].title).toContain("Silo wants to echo");
+      expect(seen[0].options.map((o) => o.optionId)).toEqual([
+        "silo-allow-once",
+        "silo-deny-once",
+      ]);
+    });
+
+    it("resolves allowed when the user allows", async () => {
+      const handle = await service.connect("claude-chat");
+      handle.onPermission((r) => r.respond("silo-allow-once"));
+      await expect(gate()).resolves.toBe("allowed");
+    });
+
+    it("resolves denied when the user denies", async () => {
+      const handle = await service.connect("claude-chat");
+      handle.onPermission((r) => r.respond("silo-deny-once"));
+      await expect(gate()).resolves.toBe("denied");
+    });
+
+    it("treats an unrecognised answer as a denial", async () => {
+      const handle = await service.connect("claude-chat");
+      handle.onPermission((r) => r.respond("allow_always"));
+      await expect(gate()).resolves.toBe("denied");
+    });
+
+    // Fails closed, and this is the common case rather than an edge one: a
+    // panel that is closed, or a session nothing is listening to.
+    it("resolves undefined when nothing is listening to ask", async () => {
+      await service.connect("claude-chat");
+      await expect(gate()).resolves.toBeUndefined();
+    });
+
+    it("ignores a listener that answers twice", async () => {
+      const handle = await service.connect("claude-chat");
+      handle.onPermission((r) => {
+        r.respond("silo-allow-once");
+        r.respond("silo-deny-once");
+      });
+      await expect(gate()).resolves.toBe("allowed");
+    });
+
+    it("still asks the other listeners when one throws", async () => {
+      const handle = await service.connect("claude-chat");
+      handle.onPermission(() => {
+        throw new Error("panel exploded");
+      });
+      handle.onPermission((r) => r.respond("silo-allow-once"));
+      await expect(gate()).resolves.toBe("allowed");
+    });
+
+    it("does not allow the call when the only listener throws", async () => {
+      const handle = await service.connect("claude-chat");
+      handle.onPermission(() => {
+        throw new Error("panel exploded");
+      });
+      const pending = gate();
+      // The throw neither rejects the gate nor stands in for an answer: with
+      // nobody having answered, the ask simply stays open.
+      await expect(
+        Promise.race([pending, Promise.resolve("still-open")]),
+      ).resolves.toBe("still-open");
+      // …and is stranded as a denial once the session goes away.
+      handle.dispose();
+      await expect(pending).resolves.toBeUndefined();
+    });
+
+    // A question nobody can answer any more is stranded as a denial rather
+    // than left to time out against the endpoint's own deadline — the same
+    // contract `dispose()` already honours for an open elicitation.
+    it("strands a pending ask as a denial when the session is disposed", async () => {
+      const handle = await service.connect("claude-chat");
+      handle.onPermission(() => {
+        /* never answers */
+      });
+      const pending = gate();
+      handle.dispose();
+      await expect(pending).resolves.toBeUndefined();
+    });
+
+    it("revokes the token when the session is disposed", async () => {
+      const handle = await service.connect("claude-chat");
+      handle.dispose();
+      expect(mcpRelease).toHaveBeenCalledTimes(1);
+      // And stops offering servers, so a reconnect cannot resend a dead token.
+      expect(capturedOptions?.mcpServers?.()).toEqual([]);
+    });
   });
 });

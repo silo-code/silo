@@ -1032,3 +1032,107 @@ describe("capabilityEnabled — both shapes an agent advertises", () => {
     expect(capabilityEnabled(0)).toBe(false);
   });
 });
+
+// RFC 0070 phase 1. Silo hands an agent its own tools through `mcpServers`,
+// and all three session methods hardcoded `[]` before this. Each assertion
+// below covers a failure that is **silent** in the app: the agent reports no
+// such tool, nothing errors, and nothing is logged.
+describe("mcpServers (RFC 0070 R4)", () => {
+  const entry = {
+    type: "http" as const,
+    name: "silo",
+    url: "http://127.0.0.1:1/mcp",
+    headers: [{ name: "Authorization", value: "Bearer t" }],
+  };
+
+  /** Drive one session method and return the params it put on the wire. */
+  async function paramsOf(
+    method: "session/new" | "session/load" | "session/resume",
+    mcpServers?: () => (typeof entry)[],
+  ): Promise<Record<string, unknown>> {
+    const t = fakeTransport();
+    const client = createAcpClient(
+      t.transport,
+      noopCallbacks(),
+      mcpServers ? { mcpServers } : undefined,
+    );
+    if (method === "session/new") void client.newSession("/ws");
+    if (method === "session/load") void client.loadSession("s1", "/ws");
+    if (method === "session/resume") void client.resumeSession("s1", "/ws");
+    await flush();
+    const req = t.sent.find((m) => m.method === method);
+    return (req!.params ?? {}) as Record<string, unknown>;
+  }
+
+  // The headline finding: Claude's adapter DROPS the servers on
+  // `session/load`, so a reloaded Chat tab loses its tools even when
+  // `session/new` is right. Codex happens to retain them. Fixing one site is
+  // not fixing it.
+  it.each(["session/new", "session/load", "session/resume"] as const)(
+    "%s carries the provider's servers",
+    async (method) => {
+      const params = await paramsOf(method, () => [entry]);
+      expect(params.mcpServers).toEqual([entry]);
+    },
+  );
+
+  it.each(["session/new", "session/load", "session/resume"] as const)(
+    "%s sends an empty list when no provider was given",
+    async (method) => {
+      // Every pre-RFC-0070 caller, and every unverified agent.
+      expect((await paramsOf(method)).mcpServers).toEqual([]);
+    },
+  );
+
+  // The token is minted per connection and re-minted after a restart, so a
+  // `session/load` an hour in must send the token live *then*. A captured
+  // array would send a revoked one — which fails exactly like no tool at all.
+  it("resolves the provider per call, not once at construction", async () => {
+    const t = fakeTransport();
+    const mcpServers = vi.fn(() => [entry]);
+    const client = createAcpClient(t.transport, noopCallbacks(), {
+      mcpServers,
+    });
+    expect(mcpServers).not.toHaveBeenCalled();
+
+    void client.newSession("/ws");
+    await flush();
+    void client.loadSession("s1", "/ws");
+    await flush();
+    void client.resumeSession("s1", "/ws");
+    await flush();
+    expect(mcpServers).toHaveBeenCalledTimes(3);
+  });
+
+  it("sends whatever the provider returns at that moment", async () => {
+    const t = fakeTransport();
+    let live: (typeof entry)[] = [entry];
+    const client = createAcpClient(t.transport, noopCallbacks(), {
+      mcpServers: () => live,
+    });
+    void client.newSession("/ws");
+    await flush();
+    // The endpoint went away mid-session: the next call must reflect that
+    // rather than re-sending a dead token.
+    live = [];
+    void client.loadSession("s1", "/ws");
+    await flush();
+
+    expect(
+      t.sent.find((m) => m.method === "session/new")!.params,
+    ).toMatchObject({ mcpServers: [entry] });
+    expect(
+      t.sent.find((m) => m.method === "session/load")!.params,
+    ).toMatchObject({ mcpServers: [] });
+  });
+
+  it("always sends the key, since omitting it is not the same as sending []", async () => {
+    for (const method of [
+      "session/new",
+      "session/load",
+      "session/resume",
+    ] as const) {
+      expect(Object.keys(await paramsOf(method))).toContain("mcpServers");
+    }
+  });
+});

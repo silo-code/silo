@@ -12,7 +12,9 @@
  *   (RFC 0062);
  * - **every other agent→client request answered `-32601`** — `fs/*`,
  *   `terminal/*` (declined in phase 1), and unknown vendor methods like
- *   `_auth/status_update`, which must be non-fatal (recon Finding 2).
+ *   `_auth/status_update`, which must be non-fatal (recon Finding 2);
+ * - the **`mcpServers` Silo offers the agent**, on all three session methods
+ *   (RFC 0070 — see {@link AcpClientOptions.mcpServers} for why all three).
  *
  * Transport-agnostic on purpose: {@link createAcpClient} takes an
  * {@link AcpTransportLike}, so a test passes an in-memory pair and the real
@@ -22,6 +24,7 @@
 import type { AcpMessage, AcpTransportLike } from "./acp-transport";
 import { parseElicitation } from "./elicitation-schema";
 import type { ElicitationQuestion } from "./elicitation-schema";
+import type { McpServerEntry } from "./mcp-session-binding";
 
 /**
  * The vendor `_meta` block that opts Silo into **AIR
@@ -478,10 +481,39 @@ export function parseSessionInfos(raw: unknown): AcpSessionInfo[] {
   return out;
 }
 
+/** Per-connection wiring that is not a transport and not a callback. */
+export interface AcpClientOptions {
+  /**
+   * The MCP servers to offer this agent, resolved **per call** (RFC 0070
+   * phase 1).
+   *
+   * A provider rather than an array, for two measured reasons:
+   *
+   * - **All three session methods must send it, every time.** Claude's adapter
+   *   *drops* the servers on `session/load`: a session that had called a Silo
+   *   tool answered "no such tool" after one load with `[]`. Codex happens to
+   *   retain them. So "populate `session/new`" is not the fix — populating all
+   *   three is.
+   * - **The value can change between them.** The endpoint's token is minted per
+   *   connection and re-minted after a restart, so a `session/load` an hour
+   *   into a session must send the token that is live *then*. A captured array
+   *   would send a revoked one, and a revoked token fails exactly like no tool
+   *   at all.
+   *
+   * Absent → `[]`, which is what every caller sent before this existed.
+   */
+  mcpServers?: () => McpServerEntry[];
+}
+
 export function createAcpClient(
   transport: AcpTransportLike,
   cb: AcpClientCallbacks,
+  options?: AcpClientOptions,
 ): AcpClient {
+  /** The `mcpServers` value for one outgoing request. See
+   *  {@link AcpClientOptions.mcpServers} for why this is read per call. */
+  const currentMcpServers = (): McpServerEntry[] =>
+    options?.mcpServers?.() ?? [];
   let writer: WritableStreamDefaultWriter<AcpMessage> | null = null;
   let connected: Promise<void> | null = null;
   let closed: Error | "clean" | null = null;
@@ -782,7 +814,7 @@ export function createAcpClient(
     async newSession(cwd) {
       const result = (await request("session/new", {
         cwd,
-        mcpServers: [],
+        mcpServers: currentMcpServers(),
       })) as Record<string, unknown>;
       const sessionId = result?.sessionId as string | undefined;
       if (!sessionId) {
@@ -799,7 +831,7 @@ export function createAcpClient(
       const result = (await request("session/load", {
         sessionId,
         cwd,
-        mcpServers: [],
+        mcpServers: currentMcpServers(),
       })) as Record<string, unknown> | undefined;
       return {
         sessionId: (result?.sessionId as string | undefined) ?? sessionId,
@@ -811,7 +843,7 @@ export function createAcpClient(
       const result = (await request("session/resume", {
         sessionId,
         cwd,
-        mcpServers: [],
+        mcpServers: currentMcpServers(),
       })) as Record<string, unknown> | undefined;
       return { configOptions: parseConfigOptions(result?.configOptions) };
     },
