@@ -1,5 +1,5 @@
 ---
-status: draft
+status: accepted
 created: 2026-12-07
 ---
 
@@ -10,7 +10,7 @@ created: 2026-12-07
 Silo can give its Chat agents tools of its own, over MCP, by populating the
 `mcpServers` parameter on `session/new`. This was probed live against the whole
 catalog on 2026-12-07 and it works on five of the six agents
-([`acp-mcp-recon.md`](../acp-mcp-recon.md)). This proposes the architecture for
+([`acp-mcp-recon.md`](../../acp-mcp-recon.md)). This proposes the architecture for
 two tools built on that: **`handoff`** — open a seeded new Chat tab and don't
 wait — and **`spawn_thread`** — start a background thread and get told when it
 finishes.
@@ -21,10 +21,11 @@ out to be mostly a gated projection of `ctx` rather than a new app surface.
 
 Underneath, `handoff` and `spawn_thread` are **one primitive**: a child ACP
 session with a parent link in a host-owned registry. They differ by two fields — whether the child is visible
-as a tab, and whether its completion is routed back to the parent. **Only
-`handoff` is proposed for implementation now.** `spawn_thread`'s completion
-route is designed here and deliberately left unbuilt, so that shipping it later
-means setting a field rather than adding a second code path.
+as a tab, and whether its completion is routed back to the parent. **Neither is
+proposed for implementation yet** (see "Planning scope" below — the phase table
+was re-scoped so the endpoint lands before either tool). `spawn_thread`'s
+completion route is designed here and deliberately left unbuilt, so that
+shipping it later means setting a field rather than adding a second code path.
 
 **Almost nothing moves on the host ↔ extension boundary.** The MCP endpoint, the
 thread registry and the prompt loop are all host-side
@@ -36,19 +37,45 @@ Letting a third-party extension
 register its own agent tools is a plausible future `ctx` surface and is
 explicitly **out of scope** here — see "Alternatives considered".
 
+## Planning scope
+
+**This package covers phase 1 only: the endpoint and nothing of consequence on
+top of it.** `requirements.md`, `design.md` and `tasks.md` are scoped to that
+slice; every later phase keeps its design in §1–§6 below and gets its own
+planning package when its turn comes.
+
+**The phase table was re-scoped when phase 1 was planned, and this is the
+record of it.** As written, §7's phase 1 led with `silo_handoff` — the endpoint,
+the token, the thread registry, the permission gate, the depth cap, and the
+tool. Phase 1 as planned is **narrower**: the transport, the token, the
+`mcpServers` wiring, the permission gate, the per-agent catalog fact, and a
+single throwaway echo tool.
+
+The reason is the motivating consumer. `render_ui` (RFC 0067) needs **the
+endpoint** and none of the session-registry machinery — no thread registry, no
+`notify` field, no depth cap, no parent chain. Building `handoff` first would
+mean landing the registry, the depth cap and the lifecycle rules in §5 before
+anything needed them, which is the speculative-abstraction trap `AGENTS.md`'s
+engineering principles name. So the registry and both tools move together into
+phase 2, and phase 1 proves the hard, silently-failing parts of §2 — both
+`Accept` orderings, re-supply on load/resume, the catalog gate — against a tool
+that cannot break anything.
+
+Nothing in §1–§6 is withdrawn by this; the sequencing changed, not the design.
+
 ## Motivation
 
 Three prospective Chat features all rest on the same unbuilt foundation:
 `render_ui` (RFC 0067, generative UI chat blocks — drafted but not yet
 landed), `spawn_thread`
 (generalising the Claude-only delegation in
-[RFC 0055](./0055-chat-async-tasks.md) / [RFC 0057](./0057-subagent-sessions.md)
+[RFC 0055](../0055-chat-async-tasks.md) / [RFC 0057](../0057-subagent-sessions.md)
 across every agent), and `handoff` (adjacent to
-[RFC 0060](./0060-session-transfer.md) /
-[RFC 0061](./0061-session-summary.md)). Today Silo hardcodes `mcpServers: []` in
+[RFC 0060](../0060-session-transfer.md) /
+[RFC 0061](../0061-session-summary.md)). Today Silo hardcodes `mcpServers: []` in
 three places in `acp-jsonrpc.ts` — `newSession`, `loadSession`, `resumeSession`
 — and reads no MCP capability at all;
-[`acp-coverage.md`](../acp-coverage.md) listed the capability as unused on
+[`acp-coverage.md`](../../acp-coverage.md) listed the capability as unused on
 purpose. The recon changed that from "unused" to "unbuilt".
 
 Why design it now rather than when `spawn_thread` is wanted: the two decisions
@@ -110,10 +137,21 @@ Required details, each measured:
   `application/json, text/event-stream`; Codex and Copilot send the reverse.
   Answering only one content type silently fails for half the catalog.
 - **A per-session token in `headers`.** The endpoint listens on `127.0.0.1`, so
-  any process on the machine can reach it. Mint a token per ACP session, pass it
-  in the `mcpServers[].headers` array (confirmed honoured), reject everything
+  any process on the machine can reach it. Mint a token per session, pass it in
+  the `mcpServers[].headers` array (confirmed honoured), reject everything
   else. This is a **requirement, not a hardening pass** — the endpoint can
   create agent sessions.
+
+  **Correction from phase-1 planning: "per session" cannot mean per ACP
+  `sessionId`.** The token has to be in the `mcpServers` entry of the very
+  request that _mints_ the id, so at `session/new` time there is no id to key
+  on — and `session/load` may hand back a **different** one (observed on
+  `claude-agent-acp`; see `AcpClient.loadSession`). The token is therefore
+  minted per **connection**, meaning one Chat session handle over one agent
+  process, and re-supplied unchanged on load and resume. Rebinding on every
+  call site would rotate the agent's credential underneath a live MCP
+  connection for no gain.
+
 - **Re-supply `mcpServers` on all three call sites.** Claude's adapter _drops_
   the servers on `session/load`: the same session that called the tool before a
   load answered `NO_TOOL` after one. Codex happens to retain them. Fixing only
@@ -174,7 +212,7 @@ host-authored prompts (`journalUserPromptUpdate`).
 
 ### 4. It rides RFC 0057, rather than inventing a thread concept
 
-[RFC 0057](./0057-subagent-sessions.md) made `sessionId` first-class in update
+[RFC 0057](../0057-subagent-sessions.md) made `sessionId` first-class in update
 routing, chunk grouping, journaling and the public update shape. A spawned
 thread **is** a session, so the child transcript, its attribution, and
 per-thread completion rendering are already solved. This is the main reason the
@@ -311,11 +349,11 @@ tool requests have to justify themselves against it rather than accrete.
 
 - **Focus or open a tab** to show the user what the agent is talking about —
   "the failure is here." `EditorService.focus` / `PanelService.focus` already
-  exist ([RFC 0063](./0063-panel-and-editor-focus.md)); this is nearly free and
+  exist ([RFC 0063](../0063-panel-and-editor-focus.md)); this is nearly free and
   disproportionately useful for grounding an explanation.
 - **List open editors with dirty state** — "what am I in the middle of?" Note
   the convergence: this is adjacent to the `fs/read_text_file` gap in
-  [`acp-coverage.md`](../acp-coverage.md), where the point is that the agent
+  [`acp-coverage.md`](../../acp-coverage.md), where the point is that the agent
   should see **unsaved buffers** rather than only what is on disk. Same
   underlying want, reached from two directions.
 - **Prompt an existing chat tab** — the generalisation of `handoff` from "seed a
@@ -401,7 +439,7 @@ server is not.
 Tab reads are where a context window dies: a terminal with thousands of lines of
 build output, a chat tab with a 200-turn transcript. `inspect` returns a
 **summary** by default — a chat tab reports its
-[RFC 0061](./0061-session-summary.md) session summary and state, not its
+[RFC 0061](../0061-session-summary.md) session summary and state, not its
 transcript; a scrollback read is **tail-by-default** with an explicit line
 budget. Full content is opt-in and bounded.
 
@@ -453,7 +491,7 @@ edit the source, let the tab re-render.
 
 **Scope note.** This section stays in this RFC rather than splitting out, as
 three sequenced phases — the shape
-[`change-planning-convention.md`](../change-planning-convention.md) prescribes
+[`change-planning-convention.md`](../../change-planning-convention.md) prescribes
 for a multi-phase change: collapse back to this proposal with
 `status: accepted` after each phase, then re-expand for the next. The
 tool-by-tool schema is deliberately not pinned down here; it gets fixed in phase
@@ -469,14 +507,26 @@ and `open` for paths and untitled buffers, ship without either.
 
 ### 7. Phasing
 
-**Phase 1 — `handoff`.** The HTTP endpoint and its token, the registry, the
-permission gate, the depth cap, `mcpServers` populated on all three call sites,
-and the `silo_handoff` tool. No completion route. Ships a working feature on
-five agents.
+| Phase | Scope                                                                                                                                                                                                             | Status      |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| **1** | **The endpoint.** Streamable-HTTP transport, per-session token, `mcpServers` on all three call sites, the host-side permission gate, the per-agent catalog fact, one throwaway echo tool. No tool of consequence. | in planning |
+| **2** | **`handoff` and `spawn_thread`.** The thread registry, the depth cap and parent chain, the lifecycle rules in §5, both tools, and the `notify: "prompt"` delivery queue.                                          | planned     |
+| **3** | **Workspace tools (§6).** `silo_workspace_inspect`, then `_control` and `_message`.                                                                                                                               | planned     |
 
-**Phase 2 — `spawn_thread`.** The `notify: "prompt"` route: the per-session
-delivery queue with batching, idle detection, and transcript rendering of a
-delivered result. The idle gate it needs is **already tracked** —
+**Phase 1 — the endpoint.** The streamable-HTTP listener and its per-session
+token, `mcpServers` populated on all three call sites, the host-side permission
+gate, the per-agent "verified `mcpServers` support" catalog fact, and one
+trivial echo tool that exists only to prove the path end to end. No registry,
+no `handoff`, no completion route. Ships no user-visible feature on purpose —
+see "Planning scope" for why this is the right first slice rather than
+`handoff`.
+
+**Phase 2 — `handoff` and `spawn_thread`.** The thread registry of §1, the
+depth cap and parent chain, the closing-a-parent lifecycle decision, and both
+tools — `handoff` first (`notify: "none"`, which needs no completion route at
+all), then `spawn_thread`'s `notify: "prompt"` route: the per-session delivery
+queue with batching, idle detection, and transcript rendering of a delivered
+result. The idle gate the queue needs is **already tracked** —
 `promptsInFlight`, `agentTurnOpen`, `toolCallsInFlight` and the quiescence timer
 all live in one per-session closure (`acp-sessions-service.ts:678–752`), so the
 queue is new code beside existing state rather than new bookkeeping.
@@ -502,7 +552,7 @@ without error and no server is spawned — but a re-probe with both sides upgrad
 the parameter or merely connecting servers lazily, because pi has no reachable
 model on the probe machine and its turns die in the model layer. The earlier
 "silently ignored" verdict is **withdrawn** —
-[`acp-mcp-recon.md` §6c](../acp-mcp-recon.md) carries the retraction and what
+[`acp-mcp-recon.md` §6c](../../acp-mcp-recon.md) carries the retraction and what
 would settle it.
 
 The design consequence is the same under either answer, which is why this does
@@ -539,4 +589,6 @@ says otherwise.
 
 ## Decision
 
-_Open — `draft`._
+**Accepted 2026-12-08**, with the phase table re-scoped as recorded under
+"Planning scope". Phase 1 is in implementation; phases 2 and 3 remain planned,
+so this proposal stays `accepted` until the last of them has shipped.

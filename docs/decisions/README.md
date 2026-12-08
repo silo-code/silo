@@ -99,3 +99,4 @@ A small, obvious choice needs neither.
 | [0057](./0057-advertising-a-vendor-protocol-extension.md)     | Silo may advertise a vendor protocol extension, parsed through the same quarantine | 2026-10-08 | accepted |
 | [0058](./0058-side-panel-tab-display.md)                      | Side panel tab display is global, and its icon is a ReactNode                      | 2026-11-06 | accepted |
 | [0059](./0059-file-watch-events-are-coalesced.md)             | File-watch events are coalesced at the host boundary                               | 2026-12-03 | accepted |
+| [0061](./0061-agent-mcp-endpoint-token.md)                    | An agent-facing MCP endpoint is a loopback port with a token                       | 2026-12-08 | accepted |
