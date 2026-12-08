@@ -190,11 +190,48 @@ fn is_notification(frame: &Value) -> bool {
     frame.get("id").is_none_or(Value::is_null)
 }
 
-/// Mint a token for one agent connection and return the URL to hand it.
+/// The token table operations, over a plain map so the admission rules are
+/// unit-testable without an `AppHandle`.
 ///
-/// Rebinding the same connection **invalidates its previous token** rather than
-/// accumulating entries, so a reconnect cannot leave a credential live for a
-/// process that is gone.
+/// Mint **invalidates the connection's previous token** rather than
+/// accumulating entries: a reconnect must not leave a credential live for a
+/// process that is gone, and the table is the only thing standing between the
+/// endpoint and any other process on the machine.
+fn mint_token(tokens: &mut HashMap<String, String>, connection_id: String) -> String {
+    // 122 bits from the OS CSPRNG, via the `uuid` crate the app already has.
+    let token = uuid::Uuid::new_v4().simple().to_string();
+    tokens.retain(|_, owner| owner != &connection_id);
+    tokens.insert(token.clone(), connection_id);
+    token
+}
+
+/// Drop every token belonging to one connection.
+fn revoke_tokens(tokens: &mut HashMap<String, String>, connection_id: &str) {
+    tokens.retain(|_, owner| owner != connection_id);
+}
+
+/// Which connection a request belongs to, or `None` for anything not admitted.
+///
+/// Both halves matter and both fail the same way — a request that is not
+/// admitted is refused before the webview is touched at all.
+fn token_owner<'a>(
+    tokens: &'a HashMap<String, String>,
+    authorization: Option<&str>,
+) -> Option<&'a String> {
+    tokens.get(bearer_token(authorization)?)
+}
+
+/// The token out of an `Authorization` header, if it is shaped like a bearer
+/// one. Anything else — a different scheme, no value, no header — is `None`.
+fn bearer_token(authorization: Option<&str>) -> Option<&str> {
+    let (scheme, token) = authorization?.split_once(' ')?;
+    scheme
+        .eq_ignore_ascii_case("Bearer")
+        .then(|| token.trim())
+        .filter(|t| !t.is_empty())
+}
+
+/// Mint a token for one agent connection and return the URL to hand it.
 ///
 /// `Err` when the listener never bound. The caller must treat that as "send an
 /// empty `mcpServers`" and carry on — an endpoint problem must never surface as
@@ -208,12 +245,10 @@ pub fn agent_mcp_bind<R: Runtime>(
     let state = app.state::<AgentMcpState>();
     let port = (*state.port.lock().unwrap_or_else(|e| e.into_inner()))
         .ok_or_else(|| "the agent MCP endpoint is not listening".to_string())?;
-    let token = uuid::Uuid::new_v4().simple().to_string();
-    {
-        let mut tokens = state.tokens.lock().unwrap_or_else(|e| e.into_inner());
-        tokens.retain(|_, owner| owner != &connection_id);
-        tokens.insert(token.clone(), connection_id);
-    }
+    let token = mint_token(
+        &mut state.tokens.lock().unwrap_or_else(|e| e.into_inner()),
+        connection_id,
+    );
     Ok(AgentMcpBinding {
         url: format!("http://127.0.0.1:{port}{PATH}"),
         token,
@@ -226,11 +261,10 @@ pub fn agent_mcp_bind<R: Runtime>(
 #[tauri::command]
 pub fn agent_mcp_release<R: Runtime>(app: AppHandle<R>, connection_id: String) {
     let state = app.state::<AgentMcpState>();
-    state
-        .tokens
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .retain(|_, owner| owner != &connection_id);
+    revoke_tokens(
+        &mut state.tokens.lock().unwrap_or_else(|e| e.into_inner()),
+        &connection_id,
+    );
 }
 
 /// Bind the endpoint and start serving. Called from `lib.rs`'s `setup`, in
@@ -316,16 +350,6 @@ fn header<'a>(request: &'a tiny_http::Request, name: &str) -> Option<&'a str> {
         .map(|h| h.value.as_str())
 }
 
-/// The bearer token from an `Authorization` header, if it is shaped like one.
-fn bearer(request: &tiny_http::Request) -> Option<&str> {
-    let raw = header(request, "Authorization")?;
-    let (scheme, token) = raw.split_once(' ')?;
-    scheme
-        .eq_ignore_ascii_case("Bearer")
-        .then(|| token.trim())
-        .filter(|t| !t.is_empty())
-}
-
 fn respond_status(request: tiny_http::Request, status: u16, message: &str) {
     let body = json!({ "error": message }).to_string();
     let header =
@@ -356,14 +380,14 @@ fn handle_request<R: Runtime>(app: &AppHandle<R>, mut request: tiny_http::Reques
 
     // Authenticate before anything else is read, and before the webview is
     // involved at all.
-    let Some(connection_id) = bearer(&request).and_then(|token| {
-        app.state::<AgentMcpState>()
+    let Some(connection_id) = token_owner(
+        &app.state::<AgentMcpState>()
             .tokens
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(token)
-            .cloned()
-    }) else {
+            .unwrap_or_else(|e| e.into_inner()),
+        header(&request, "Authorization"),
+    )
+    .cloned() else {
         respond_status(request, 401, "unauthorized");
         return;
     };
@@ -540,6 +564,83 @@ mod tests {
         assert!(!is_notification(
             &json!({ "jsonrpc": "2.0", "id": "abc", "method": "tools/list" })
         ));
+    }
+
+    /// A token table holding one connection.
+    fn table(connection: &str) -> (HashMap<String, String>, String) {
+        let mut tokens = HashMap::new();
+        let token = mint_token(&mut tokens, connection.to_string());
+        (tokens, token)
+    }
+
+    #[test]
+    fn a_minted_token_admits_its_own_connection_and_nothing_else() {
+        let (tokens, token) = table("chat:1");
+        assert_eq!(
+            token_owner(&tokens, Some(&format!("Bearer {token}"))),
+            Some(&"chat:1".to_string())
+        );
+        assert_eq!(token_owner(&tokens, Some("Bearer not-a-token")), None);
+    }
+
+    #[test]
+    fn nothing_is_admitted_without_a_bearer_token() {
+        // The endpoint listens on 127.0.0.1, so any process on the machine can
+        // reach it; the token is the whole boundary (ADR 0061).
+        let (tokens, token) = table("chat:1");
+        for header in [
+            None,
+            Some(""),
+            Some("Bearer"),
+            Some("Bearer "),
+            Some("Basic dXNlcjpwYXNz"),
+            Some(token.as_str()),
+        ] {
+            assert_eq!(token_owner(&tokens, header), None, "{header:?}");
+        }
+    }
+
+    #[test]
+    fn the_bearer_scheme_is_matched_case_insensitively() {
+        let (tokens, token) = table("chat:1");
+        assert_eq!(
+            token_owner(&tokens, Some(&format!("bearer {token}"))),
+            Some(&"chat:1".to_string())
+        );
+    }
+
+    #[test]
+    fn rebinding_a_connection_invalidates_its_previous_token() {
+        // A reconnect must not leave a live credential behind for a process
+        // that is gone.
+        let mut tokens = HashMap::new();
+        let first = mint_token(&mut tokens, "chat:1".to_string());
+        let second = mint_token(&mut tokens, "chat:1".to_string());
+        assert_ne!(first, second);
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(token_owner(&tokens, Some(&format!("Bearer {first}"))), None);
+        assert!(token_owner(&tokens, Some(&format!("Bearer {second}"))).is_some());
+    }
+
+    #[test]
+    fn one_connections_token_is_not_revoked_by_anothers() {
+        let mut tokens = HashMap::new();
+        let a = mint_token(&mut tokens, "chat:1".to_string());
+        let b = mint_token(&mut tokens, "chat:2".to_string());
+        revoke_tokens(&mut tokens, "chat:1");
+        assert_eq!(token_owner(&tokens, Some(&format!("Bearer {a}"))), None);
+        assert_eq!(
+            token_owner(&tokens, Some(&format!("Bearer {b}"))),
+            Some(&"chat:2".to_string())
+        );
+    }
+
+    #[test]
+    fn revoking_an_unknown_connection_is_a_no_op() {
+        // Teardown runs more than once, and out of order with a reconnect.
+        let (mut tokens, token) = table("chat:1");
+        revoke_tokens(&mut tokens, "chat:999");
+        assert!(token_owner(&tokens, Some(&format!("Bearer {token}"))).is_some());
     }
 
     #[test]
