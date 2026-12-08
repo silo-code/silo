@@ -7,17 +7,20 @@
  * one echo tool whose only job is proving the path end to end — agent sees it,
  * agent calls it, the answer comes back.
  *
- * **There is no consent step, and that is a measured decision rather than an
- * omission.** RFC 0070 §5 called a host-side per-call gate mandatory; a real
- * run disproved the shape. An MCP `tools/call` is a synchronous request with a
- * hard ceiling — Cursor cancels at 60s and progress notifications do not reset
- * it — so a call cannot wait for a human, and one that tried answered the agent
- * with a transport error while the prompt was still on screen. Consent for a
- * tool that *does* something therefore has to be granted outside the call
- * (per session, or in Settings), which is phase 2's problem; an echo needs
- * none. Note also that the agent's own permission flow is not a substitute:
- * codex, cursor and opencode issue no `session/request_permission` at all for
- * an MCP tool call.
+ * **A Silo tool asks for no special privilege.** It appears in the agent's tool
+ * list and is governed by the **agent's own** permission model, like every
+ * other tool that agent holds; Silo raises no prompt of its own (RFC 0070 §5,
+ * ADR 0061's amendment). A host-side per-call gate was built first and is not
+ * merely unnecessary but unbuildable: an MCP `tools/call` is synchronous with a
+ * hard 60s ceiling on Cursor, so it cannot wait for a human, and the one that
+ * tried answered the agent with a transport error while the prompt was still on
+ * screen.
+ *
+ * The gap that accepts, so it is not rediscovered here: claude and copilot do
+ * ask per call for an MCP tool, but **codex, cursor and opencode ask nothing at
+ * all**. Adding a tool that spends tokens or writes files is therefore a
+ * decision to take on the record in ADR 0061, not a line to add to the array
+ * below.
  *
  * **It is registered in development builds only.** A junk tool is not free: an
  * MCP tool arrives behind Claude's `ToolSearch`, so it competes for discovery

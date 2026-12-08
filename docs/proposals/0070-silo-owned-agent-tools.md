@@ -272,23 +272,35 @@ architecture is cheap, and the main thing not to design around.
 
 ### 5. Trust and safety
 
-- **A host-side permission gate is mandatory — but it cannot be per call.**
-  Codex, Cursor and OpenCode issued **no `session/request_permission` at all**
-  for an MCP tool call — codex auto-approves via its own in-process "Guardian
-  Review". Spawning an agent costs tokens and can write files, so on three of
-  five agents it would happen with nobody asked, and disabling the agent's own
-  auto-accept cannot help: there is no prompt to re-enable.
+- **Silo does not gate its own tools. Decided 2026-12-08.** A Silo tool is an
+  ordinary tool: it appears in the agent's tool list and is governed by the
+  **agent's own** permission model, the same as every other tool that agent
+  holds. Silo adds no prompt of its own.
 
-  **Correction from phase 1, which built the per-call version and watched it
-  fail.** A `tools/call` is synchronous with a hard ceiling — Cursor cancels at
-  60s, unresettable — so the call cannot wait for a human. The first real run
-  answered the agent with a transport error while the approval prompt was still
-  on screen, and the agent reported Silo's whole tool channel as broken. So the
-  gate must be **granted outside the call** — per session, or at settings time
-  like extension permissions — and phase 1 ships **no** consent step at all,
-  because its only tool is a dev-only echo. See
-  [ADR 0061](../decisions/0061-agent-mcp-endpoint-token.md)'s amendment.
-  **Phase 2 must settle this before shipping a tool that does anything.**
+  Two things led here, one measured and one chosen.
+
+  **The per-call gate was built and is unbuildable.** An MCP `tools/call` is a
+  synchronous request with a hard ceiling — Cursor cancels at 60s and progress
+  notifications do not reset it — while a human approval is unbounded. The first
+  run against a real agent answered with a transport error while the prompt was
+  still on screen, and the agent reported Silo's whole tool channel as broken.
+  So consent, if Silo owned it, would have to be granted **outside** the call.
+
+  **It was then decided Silo should not own it at all**, rather than move it
+  outside the call. A Silo tool is not a privileged surface asking for an
+  exception; it is a tool, and the user already has a place to configure how
+  their agent treats tools.
+
+  **The consequence, recorded rather than mitigated.** The agent's permission
+  model is not uniform: **claude** and **copilot** ask per call for an MCP tool,
+  so a user's own auto-accept setting governs them — but **codex, cursor and
+  opencode issue no `session/request_permission` at all** for an MCP tool call
+  (codex auto-approves through its own in-process "Guardian Review"). On those
+  three nothing prompts, and there is no setting to turn back on. That is
+  acceptable for tools that are inert or read-only. **A tool that spends tokens
+  or writes files is a decision to revisit on the record** — amending this
+  bullet and [ADR 0061](../decisions/0061-agent-mcp-endpoint-token.md) — not a
+  thing to add quietly under the existing position.
 
 - **Depth cap and parent chain.** A spawned thread can call `spawn_thread`. The
   `depth` field and a cap belong in the registry from the first commit; both are
@@ -359,15 +371,19 @@ it should not have to assume; `inspect` tells it.
 
 #### Tool shape: three tools, split by risk rather than by kind
 
-| Tool                     | Covers                                                                     | Gate                    |
-| ------------------------ | -------------------------------------------------------------------------- | ----------------------- |
-| `silo_workspace_inspect` | no `tabId` → the inventory; with one → detail, including source provenance | none (read-only)        |
-| `silo_workspace_message` | write into a live-state tab: prompt a chat tab                             | gated                   |
-| `silo_workspace_control` | lifecycle: create, close, terminate, focus, reload, rename                 | gated, always confirmed |
+| Tool                     | Covers                                                                     | Gate             |
+| ------------------------ | -------------------------------------------------------------------------- | ---------------- |
+| `silo_workspace_inspect` | no `tabId` → the inventory; with one → detail, including source provenance | none (read-only) |
+| `silo_workspace_message` | write into a live-state tab: prompt a chat tab                             | the agent's own  |
+| `silo_workspace_control` | lifecycle: create, close, terminate, focus, reload, rename                 | the agent's own  |
 
-Split by risk tier because **the gate prompt must be legible to a human**: "Silo
-wants to control the Build tab" carries meaning, "Silo wants `workspace
-op=close`" does not. Per-service tools mirroring `ctx` one-for-one
+Split by risk tier because **a tool's name and arguments must be legible to a
+human reading the transcript** — and to whatever prompt the _agent_ raises for
+it: "Silo wants to control the Build tab" carries meaning, "Silo wants
+`workspace op=close`" does not. (The `Gate` column read "gated" / "gated, always
+confirmed" before 2026-12-08; §5 now decides Silo raises no prompt of its own,
+so what these tools inherit is the agent's own permission model. The risk split
+survives, because it is what makes the call legible at all.) Per-service tools mirroring `ctx` one-for-one
 (`silo_terminal_close`, `silo_agents_list`, …) is the obvious alternative and
 loses on tool count: Claude defers MCP tools behind `ToolSearch` (recon §2), so
 every added tool costs discovery and crowds the user's own MCP servers. Three is
@@ -571,17 +587,16 @@ and `open` for paths and untitled buffers, ship without either.
 
 ### 7. Phasing
 
-| Phase | Scope                                                                                                                                                                                                                | Status      |
-| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| **1** | **The endpoint.** Streamable-HTTP transport, per-connection token, `mcpServers` on all three call sites, the host-side permission gate, the per-agent catalog fact, one throwaway echo tool. No tool of consequence. | implemented |
-| **2** | **`handoff` and `spawn_thread`.** The thread registry, the depth cap and parent chain, the lifecycle rules in §5, both tools, and the `notify: "prompt"` delivery queue.                                             | planned     |
-| **3** | **Workspace tools (§6).** `silo_workspace_inspect`, then `_control` and `_message`.                                                                                                                                  | planned     |
+| Phase | Scope                                                                                                                                                                                                           | Status      |
+| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| **1** | **The endpoint.** Streamable-HTTP transport, per-connection token, `mcpServers` on all three call sites, the per-agent catalog fact, one throwaway echo tool. No tool of consequence, and no consent step (§5). | implemented |
+| **2** | **`handoff` and `spawn_thread`.** The thread registry, the depth cap and parent chain, the lifecycle rules in §5, both tools, and the `notify: "prompt"` delivery queue.                                        | planned     |
+| **3** | **Workspace tools (§6).** `silo_workspace_inspect`, then `_control` and `_message`.                                                                                                                             | planned     |
 
 **Phase 1 — the endpoint. Shipped.** The streamable-HTTP listener and its
 per-connection token, `mcpServers` populated on all three call sites, the
-host-side permission gate, the per-agent "verified `mcpServers` support"
-catalog fact, and one trivial echo tool that exists only to prove the path end
-to end. No registry, no `handoff`, no completion route, and no user-visible
+per-agent "verified `mcpServers` support" catalog fact, and one trivial echo
+tool that exists only to prove the path end to end. No registry, no `handoff`, no completion route, and no user-visible
 feature on purpose — see "Status" above for what it built, the three
 corrections it forced, and what it does not cover.
 

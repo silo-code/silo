@@ -146,7 +146,7 @@ undoing it would mean moving every tool.
   shape, **deferred** rather than rejected: the tool contract and the trust model
   should be proven with first-party tools before any of it becomes public API.
 
-## Amendment, 2026-12-08 — the per-call host gate is withdrawn
+## Amendment, 2026-12-08 — Silo does not gate its own tools
 
 The gate above was built and then **disproved by the first run against a real
 agent**, on the same day. It is removed from phase 1 rather than left in a shape
@@ -171,15 +171,31 @@ development builds only. There is nothing worth asking about, and the simplest
 implementation that meets the requirement is no consent step — which also
 removes the broken path rather than leaving it wired.
 
-**What phase 2 owes.** A tool that spends tokens or writes files needs consent
-**granted outside the call** — per session, or at settings time like extension
-permissions (ADR 0006 / ADR 0015) — so that the call itself never blocks. The
-agent's own flow is not a substitute, and this is the measured reason why: it
-asks per call on **claude** and **copilot** only, and **codex, cursor and
-opencode issue no `session/request_permission` at all** for an MCP tool call.
-So on three of five agents, disabling the agent's auto-accept changes nothing —
-there is no prompt to re-enable. Phase 2 must not ship a consequential tool
-before this is decided.
+**And then the concept was dropped, not relocated.** The obvious repair was to
+move consent outside the call — per session, or at settings time like extension
+permissions (ADR 0006 / ADR 0015). That is **not** what was decided. **A Silo
+tool is an ordinary tool**: it appears in the agent's tool list and is governed
+by the **agent's own** permission model, exactly like every other tool that
+agent holds. Silo asks for no special privilege and raises no prompt of its own.
+
+The reasoning is that a Silo-owned tool is not a privileged surface requesting
+an exception, and the user already has a place to configure how their agent
+treats tools. A second, Silo-shaped consent system beside the agent's own would
+be a thing to build, document, and explain for no authority the agent does not
+already have.
+
+**The gap this accepts, recorded rather than mitigated.** The agent's permission
+model is not uniform. **claude** and **copilot** ask per call for an MCP tool,
+so the user's own auto-accept setting governs those. **codex, cursor and
+opencode issue no `session/request_permission` at all** for an MCP tool call —
+codex auto-approves through its own in-process "Guardian Review" — so on three
+of five agents nothing prompts, and there is no setting to turn back on.
+
+That is fine for the inert and read-only tools this endpoint exists to carry
+first. **A tool that spends tokens or writes files is a decision to revisit on
+the record** — amending this ADR — rather than something to add quietly under
+the present position. The thing to notice at that point is that `handoff` and
+`spawn_thread` (RFC 0070 phase 2) both spend tokens.
 
 The rest of this ADR — the transport, the per-connection token, the loopback
 check, and the narrowing of ADR 0049 — stands unchanged.
