@@ -8,6 +8,11 @@ pub mod automation;
 // ACP transport spike (see docs/acp-recon.md): a long-lived child with piped
 // stdio speaking newline-delimited JSON-RPC. Not wired to any public surface.
 pub mod acp;
+// The agent MCP endpoint (RFC 0070, ADR 0061): a loopback HTTP server that
+// hands a Chat agent tools Silo owns. Like `control` and unlike `automation`,
+// compiled into every build — a per-connection token, not a Cargo feature, is
+// what gates it.
+pub mod agent_mcp;
 pub mod cli;
 // The Control API (RFC 0034): a request/response channel into a running
 // instance. Unlike `automation` above, compiled into every build — the
