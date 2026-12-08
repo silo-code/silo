@@ -851,6 +851,9 @@ requests, trailing stderr).
   `crates/settings_content/src/agent.rs`
 - Zed docs: <https://zed.dev/docs/ai/external-agents> · registry announcement:
   <https://zed.dev/blog/acp-registry>
+- Follow-on recon: [`acp-mcp-recon.md`](acp-mcp-recon.md) — whether the
+  `mcpServers` parameter on `session/new` actually works across the catalog
+  (2026-12-07; it does, on five of six)
 - Silo: [RFC 0033](./proposals/0033-agent-profiles.md) (agent profiles),
   [RFC 0018](./proposals/0018-ctx-agents-surface.md) (`ctx.agents`),
   [RFC 0020](./proposals/0020-agent-hook-activity-channel.md),

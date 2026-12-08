@@ -1,0 +1,542 @@
+---
+status: draft
+created: 2026-12-07
+---
+
+# 0070. Silo-owned agent tools — handoff now, spawned threads later
+
+## Summary
+
+Silo can give its Chat agents tools of its own, over MCP, by populating the
+`mcpServers` parameter on `session/new`. This was probed live against the whole
+catalog on 2026-12-07 and it works on five of the six agents
+([`acp-mcp-recon.md`](../acp-mcp-recon.md)). This proposes the architecture for
+two tools built on that: **`handoff`** — open a seeded new Chat tab and don't
+wait — and **`spawn_thread`** — start a background thread and get told when it
+finishes.
+
+It also covers a third capability on the same endpoint: letting the agent
+**enumerate, read and write the other tabs in the workspace** (§6) — which turns
+out to be mostly a gated projection of `ctx` rather than a new app surface.
+
+Underneath, `handoff` and `spawn_thread` are **one primitive**: a child ACP
+session with a parent link in a host-owned registry. They differ by two fields — whether the child is visible
+as a tab, and whether its completion is routed back to the parent. **Only
+`handoff` is proposed for implementation now.** `spawn_thread`'s completion
+route is designed here and deliberately left unbuilt, so that shipping it later
+means setting a field rather than adding a second code path.
+
+**Almost nothing moves on the host ↔ extension boundary.** The MCP endpoint, the
+thread registry and the prompt loop are all host-side
+(`@silo-code/extension-host`);
+the tools are invoked by the _agent_, not by extension code. No new `ctx`
+capability, no change to `@silo-code/sdk`. The one exception is in §6: reading a
+terminal's output has no `ctx` method today and would widen the public SDK.
+Letting a third-party extension
+register its own agent tools is a plausible future `ctx` surface and is
+explicitly **out of scope** here — see "Alternatives considered".
+
+## Motivation
+
+Three prospective Chat features all rest on the same unbuilt foundation:
+`render_ui` (RFC 0067, generative UI chat blocks — drafted but not yet
+landed), `spawn_thread`
+(generalising the Claude-only delegation in
+[RFC 0055](./0055-chat-async-tasks.md) / [RFC 0057](./0057-subagent-sessions.md)
+across every agent), and `handoff` (adjacent to
+[RFC 0060](./0060-session-transfer.md) /
+[RFC 0061](./0061-session-summary.md)). Today Silo hardcodes `mcpServers: []` in
+three places in `acp-jsonrpc.ts` — `newSession`, `loadSession`, `resumeSession`
+— and reads no MCP capability at all;
+[`acp-coverage.md`](../acp-coverage.md) listed the capability as unused on
+purpose. The recon changed that from "unused" to "unbuilt".
+
+Why design it now rather than when `spawn_thread` is wanted: the two decisions
+that are expensive to reverse — **which transport** and **how a result gets
+back** — have to be made for `handoff` anyway, and getting either wrong makes
+`spawn_thread` a rewrite instead of an addition. `handoff` is also the smallest
+useful slice: it needs no completion route at all.
+
+## Design
+
+### 1. The primitive: a spawned thread
+
+A **spawned thread** is a child ACP session plus a parent link. One registry
+entry per thread, host-side:
+
+```ts
+interface SpawnedThread {
+  threadId: string; // Silo's id, the handle the agent holds
+  childSessionId: string; // the ACP session actually running the work
+  parentSessionId: string; // who spawned it
+  visibility: "tab" | "nested";
+  notify: "none" | "prompt"; // how completion gets back to the parent
+  depth: number; // parent.depth + 1
+  state: "running" | "done" | "failed" | "cancelled";
+}
+```
+
+The two tools are the same call with different flags:
+
+| Tool                | `visibility` | `notify` | Returns                                        |
+| ------------------- | ------------ | -------- | ---------------------------------------------- |
+| `silo_handoff`      | `tab`        | `none`   | `{ threadId, tabId }`, immediately             |
+| `silo_spawn_thread` | `nested`     | `prompt` | `{ threadId, status: "started" }`, immediately |
+
+Both return at once. Neither ever holds the MCP call open — see §3.
+
+### 2. Transport: one in-host HTTP MCP endpoint
+
+**Decision: streamable HTTP, one endpoint owned by the host. Not stdio.**
+
+Both transports were proven on all five working agents, so this is a choice on
+other grounds, and the grounds are decisive. Both tools must reach host state —
+create a session, open a tab, read the registry. A stdio MCP server is a
+separate child process with access to none of it, so the real path would be
+agent → stdio child → some new IPC → host: two hops and a second protocol that
+exists only to undo the first. HTTP collapses it to agent → HTTP → host.
+
+The pattern already exists in this repo and works: `automation.rs` runs a
+`tiny_http` listener, emits `automation://request` into the webview, and
+correlates replies through a `pending: HashMap<u64, Sender<Reply>>`
+(`automation.rs:51`, `259–265`). An MCP endpoint is a second instance of that
+shape, not new architecture. It also fits the existing split — Rust's ACP layer
+is already a dumb pipe (`acp_spawn` / `acp_send` / `emit`) with all
+orchestration in TypeScript.
+
+Required details, each measured:
+
+- **Both `Accept` orderings.** Claude and Cursor send
+  `application/json, text/event-stream`; Codex and Copilot send the reverse.
+  Answering only one content type silently fails for half the catalog.
+- **A per-session token in `headers`.** The endpoint listens on `127.0.0.1`, so
+  any process on the machine can reach it. Mint a token per ACP session, pass it
+  in the `mcpServers[].headers` array (confirmed honoured), reject everything
+  else. This is a **requirement, not a hardening pass** — the endpoint can
+  create agent sessions.
+- **Re-supply `mcpServers` on all three call sites.** Claude's adapter _drops_
+  the servers on `session/load`: the same session that called the tool before a
+  load answered `NO_TOOL` after one. Codex happens to retain them. Fixing only
+  `newSession` leaves a reloaded Chat tab broken.
+- **Do not read `agentCapabilities.mcpCapabilities` as a gate.** It advertises
+  only the extra transports, and pi advertises `{http:false, sse:false}` while
+  ignoring stdio servers too. It is unreliable in both directions.
+
+### 3. Delivery: a _queued_ results-prompt
+
+MCP is pull-only — no server→client notification injects conversational content,
+so the completion cannot come back through the MCP server at all. The channel is
+a fresh **`session/prompt`** from Silo into the parent session. Probed on all
+five agents: every one accepted a prompt the user never typed, used the result,
+and tied it to the thread it had started a turn earlier (§6b of the recon).
+
+Two consequences for the design:
+
+**The reply address is thread-scoped: `{ parentSessionId, threadId }` — never
+the originating tool-call id.** The parent's turn will have ended long before
+the thread finishes, and a tool-call id is dead once its turn closes. This is
+also exactly what makes `handoff` the same primitive with `notify: "none"`.
+
+**The route must queue, and deliver only into an idle session.** This is the
+sharpest finding in the recon and it contradicts Silo's current rule. Firing a
+prompt into an open turn:
+
+| Agent            | In-flight turn                                                                       |
+| ---------------- | ------------------------------------------------------------------------------------ |
+| cursor, copilot  | **cancelled** — the parent's tool call is killed mid-flight                          |
+| claude, opencode | turns merge; the first prompt's result accounting is wrong (zero / duplicated usage) |
+| codex            | the first `session/prompt` **never gets a reply at all**                             |
+
+`acp-sessions-service.ts:1795` currently says the opposite — "The host's own turn
+supersedes any agent-initiated one in progress: one session has one turn, and
+`prompt()` is the authority on this one's end" — and sets `agentTurnOpen = false`
+before prompting. On cursor and copilot that would destroy the user's in-progress
+work; on codex it would hang the host awaiting a reply. **So phase 2 adds a
+per-session delivery queue that waits for idle.** Queueing is the correctness
+requirement, not a refinement. `handoff` never reaches this code, which is part
+of why it is the right first slice.
+
+**Each delivery costs a full model turn, so the queue must batch.** A
+results-prompt is an ordinary `session/prompt`: it re-reads the whole
+conversation and bills a turn. The probe measured ~176k cached read tokens for a
+single injected prompt on Claude. Three threads finishing while the parent is
+busy must therefore wake it **once** with three results, not three times — so
+the queue drains as a batch, not as a loop of individual sends. This falls out
+of having a queue at all, which is another reason the queue is the right shape
+rather than an opportunistic send. Two consequences worth stating: a batched
+delivery needs a stable way to name each thread in one prompt (the `threadId`
+the agent already holds), and a thread that finishes _while a batch is being
+delivered_ joins the next batch rather than interrupting.
+
+A delivered prompt must also be **rendered as a thread event, not as the user
+talking** — it appears in the transcript, and the journal already distinguishes
+host-authored prompts (`journalUserPromptUpdate`).
+
+### 4. It rides RFC 0057, rather than inventing a thread concept
+
+[RFC 0057](./0057-subagent-sessions.md) made `sessionId` first-class in update
+routing, chunk grouping, journaling and the public update shape. A spawned
+thread **is** a session, so the child transcript, its attribution, and
+per-thread completion rendering are already solved. This is the main reason the
+architecture is cheap, and the main thing not to design around.
+
+### 5. Trust and safety
+
+- **A host-side permission gate is mandatory.** Codex, Cursor and OpenCode
+  issued **no `session/request_permission` at all** for an MCP tool call — codex
+  auto-approves via its own in-process "Guardian Review". Spawning an agent costs
+  tokens and can write files, so on three of five agents it would happen with
+  nobody asked. The gate has to be Silo's own, keyed on the tool, not delegated
+  to the agent's permission flow.
+- **Depth cap and parent chain.** A spawned thread can call `spawn_thread`. The
+  `depth` field and a cap belong in the registry from the first commit; both are
+  cheap now and ugly to retrofit.
+- **Lifecycle.** Closing a parent session must resolve its live children
+  (cancel, or detach and keep running) — an explicit decision, not an emergent
+  one.
+
+### 6. The workspace as an addressable surface
+
+The third capability on this endpoint: let the agent **enumerate the other tabs
+in the workspace, read them, and act on them**. Motivating asks, in the user's
+words:
+
+1. "I handed off to another agent — what's its progress?"
+2. "Reorder the buttons in this viewer tab."
+3. "Kill the build server running in this tab" / "start the dev server in a new
+   tab."
+4. "Summarize the agents running in this workspace."
+
+**This is a projection of `ctx`, not a new app surface.** Each maps onto a
+capability the public extension surface already has — `ctx.agents.getState()`
+(with `allWorkspaces`), `ctx.terminals.create/close/focus/sendText`,
+`ctx.editors`, `ctx.panels`, `ctx.webview`. Treating the agent surface as a
+**gated subset of `ctx`** is the load-bearing decision: the alternative — agent
+tools reaching into host services directly — grows a second, parallel,
+undocumented app API with its own rules, which is exactly what the "Architecture
+boundaries" section of `AGENTS.md` exists to prevent. It also yields one trust
+story instead of two.
+
+But the agent is **not** an extension, and this is the asymmetry to record: a
+bundled extension is first-party code the user installed; an agent is a model
+acting on prose, and on three of five catalog agents it invokes a tool with no
+`session/request_permission` at all (§5). So the projection is a **gated
+subset**, never parity. That introduces a consumer of the app surface the
+glossary does not name — `docs/domain-language.md` needs a term for it beside
+Host / public surface / privileged surface / trust tier, and "gated subset,
+never parity" is **ADR-worthy** independently of this RFC.
+
+#### The organizing distinction: source-backed tabs vs. live-state tabs
+
+Ask 2 looked at first like "let the agent mutate a tab." It is not, and the
+correction is the most useful structural idea in this section:
+
+- A **source-backed tab is a projection of something the agent can already
+  edit.** `local-web-viewer` (in `silo-code/silo-extensions`) renders a **URL** —
+  `file://…` or `localhost:…`; `markdown-preview` and `image-viewer` render a
+  **file path**; a generative-UI block renders **its own definition**
+  (RFC 0067, not yet landed). In every case the source is
+  the truth and the tab is the view. So "reorder the buttons in that viewer"
+  is **not a write tool at all** — the agent edits the backing source with the
+  file tools it already has, and the tab re-renders.
+- A **live-state tab has no source behind it.** A chat tab's content _is_ its
+  session; a terminal's content _is_ its scrollback. These are the only tabs that
+  need genuine read and write verbs.
+
+The consequence is a much smaller API than "read and inject content everywhere":
+
+|               | What the agent needs                                                               | What it does **not** need  |
+| ------------- | ---------------------------------------------------------------------------------- | -------------------------- |
+| source-backed | `inspect` → the **source reference** (URL / path / block id), plus a `reload` verb | any content-injection tool |
+| live-state    | real read and write verbs                                                          | —                          |
+
+So the new capability for ask 2 is only that **`inspect` reports provenance**:
+what the tab is, and what source backs it. The agent then does what it is already
+good at. This also answers "assuming it has the context of what that tab is" —
+it should not have to assume; `inspect` tells it.
+
+#### Tool shape: three tools, split by risk rather than by kind
+
+| Tool                     | Covers                                                                     | Gate                    |
+| ------------------------ | -------------------------------------------------------------------------- | ----------------------- |
+| `silo_workspace_inspect` | no `tabId` → the inventory; with one → detail, including source provenance | none (read-only)        |
+| `silo_workspace_message` | write into a live-state tab: prompt a chat tab                             | gated                   |
+| `silo_workspace_control` | lifecycle: create, close, terminate, focus, reload, rename                 | gated, always confirmed |
+
+Split by risk tier because **the gate prompt must be legible to a human**: "Silo
+wants to control the Build tab" carries meaning, "Silo wants `workspace
+op=close`" does not. Per-service tools mirroring `ctx` one-for-one
+(`silo_terminal_close`, `silo_agents_list`, …) is the obvious alternative and
+loses on tool count: Claude defers MCP tools behind `ToolSearch` (recon §2), so
+every added tool costs discovery and crowds the user's own MCP servers. Three is
+affordable; ten is not.
+
+#### The test every verb must pass: can the agent not already do this?
+
+The terminal asks are where this bites, and the honest answer is that some of
+them are not worth building. The discriminator: **does the verb reach state the
+agent cannot reproduce by running a command itself?**
+
+**Passes — build these:**
+
+- **Run a long-lived process in a tab** (`create` + an initial command). The
+  agent's own sandboxed execution dies with its turn; a Silo terminal **persists
+  and stays visible**. "Start the dev server in a new tab" is not a convenience,
+  it is the only way an agent can leave something running — and it is Silo's
+  whole premise. Probably the strongest terminal verb of all.
+- **Read the scrollback of a process the agent does not own.** A dev server that
+  errored twenty minutes ago, an interactive REPL or debugger mid-session,
+  **another agent's terminal**. None of it is reproducible by a fresh shell; it
+  exists only in that tab.
+- **Terminate a process it did not start.** It cannot kill what it never
+  spawned.
+
+**Fails — do not build these:**
+
+- `ls`, `git status`, `pwd` in a tab "and give me the output." The agent has its
+  own execution and should just use it. Routing these through a tab adds a
+  permission prompt and a round trip for nothing. (The user flagged this doubt
+  himself, and it is correct.)
+- Running arbitrary commands in an **existing** terminal. The one legitimate
+  reason is inheriting that tab's accumulated shell state — an activated
+  virtualenv, an `nvm` version, an open `ssh` session, a `cd` deep in a tree —
+  which the agent's fresh shell does not have. Real but narrow, and it is a
+  remote shell by another name. **Deferred**, and if it ever lands it is the most
+  heavily gated verb in the set.
+
+This test is worth keeping as a standing rule for the section, so that future
+tool requests have to justify themselves against it rather than accrete.
+
+#### Also worth having
+
+- **Focus or open a tab** to show the user what the agent is talking about —
+  "the failure is here." `EditorService.focus` / `PanelService.focus` already
+  exist ([RFC 0063](./0063-panel-and-editor-focus.md)); this is nearly free and
+  disproportionately useful for grounding an explanation.
+- **List open editors with dirty state** — "what am I in the middle of?" Note
+  the convergence: this is adjacent to the `fs/read_text_file` gap in
+  [`acp-coverage.md`](../acp-coverage.md), where the point is that the agent
+  should see **unsaved buffers** rather than only what is on disk. Same
+  underlying want, reached from two directions.
+- **Prompt an existing chat tab** — the generalisation of `handoff` from "seed a
+  new tab" to "message a tab that already exists," and the most valuable write
+  here. It is also exactly the hazard §3 measured: if that tab's agent is
+  mid-turn, the prompt **cancels its in-flight work** on cursor and copilot. It
+  must ride the same per-session delivery queue with the same idle gate. That
+  shared mechanism is why this capability belongs in this RFC and not a
+  neighbouring one.
+
+#### Opening a tab: one `open` verb, and the agent never names an extension
+
+Distinct from reading and controlling existing tabs: the agent wants to **put a
+new tab up**. Motivating asks:
+
+1. hand off to another agent — that opens a tab;
+2. "I started the dev server; if a web viewer is installed, open the running
+   front end in a tab";
+3. show the generative-UI block it just rendered in its own tab;
+4. draft a document into an editor tab.
+
+**Ask 1 stays a specialisation, and for a principled reason.** `handoff` and
+`spawn_thread` **create state** — a child agent session that needs a registry
+entry, a depth cap and a `notify` field (§1). `open` creates a **view of
+something that already exists** and has no lifecycle beyond the tab. Different
+bookkeeping, different risk, different gate. Folding them together would drag
+session semantics into a verb that should be inert.
+
+**Ask 4 already exists.** `ctx.editors` carries `open`, `openUntitled`,
+`openDiff`, `editorsFor`, `setViewType`, `getText`, `isDirty` and `save`, and
+`registerEditor` takes `capabilities.handlesUntitled` — Silo already models a
+draft buffer with no file behind it. Projecting `openUntitled` is close to free.
+
+**The rule for `open`: the agent names a target, never a viewer.** Silo resolves
+which editor renders it, exactly as double-clicking in the Navigator does —
+`registerEditor({ match, priority })` plus `editorsFor(path)` is already that
+resolution. An agent that has to know `image-viewer` exists is an agent coupled
+to the user's installed extension set, and it would guess wrong the moment the
+set changes.
+
+**Ask 2 does not work today, and this is the gap.** Resolution is
+**path-shaped**: `registerEditor.match` is a predicate over a file path, and
+`local-web-viewer` (in `silo-code/silo-extensions`) is not an editor at all — it
+registers a **dock panel kind** (`registerDockPanelKind`) and is reached through
+its own **commands** (`silo.local-web-viewer.open` / `.openLink`). Nothing in
+the app answers "which extension can render `http://localhost:5173`?" So "open
+the dev server in a viewer" has no resolution path, only a command whose id the
+agent would have to know.
+
+Closing it needs a **URL-capable opener contribution point** — extensions
+declaring that they render `http(s)` targets the way `registerEditor.match`
+declares file types, with the same `priority` tie-break. That is new **public
+API**, so it sits on the same seam as the terminal scrollback read: deferrable,
+and carrying the `silo-docs-sync` workflow when it lands. Until it does, `open`
+covers file paths and untitled buffers only, and the honest behaviour for a URL
+target is to **report that nothing is registered to render it** rather than
+guess.
+
+**Ask 3 waits on RFC 0067.** The editor half is there (`registerEditor` +
+`setViewType`); what is missing is that a generative-UI block is not a file, so
+it has no target an editor can `match` on. Whether a block gets a stable
+addressable identity is 0067's call, not this RFC's.
+
+**Explicitly out: a general command-invocation tool.** Enumerating `ctx`'s
+command registry and letting the agent invoke by id is the tempting shortcut for
+ask 2, and it is the worst option here. One tool that can run any registered
+command does _everything_, which makes its gate prompt meaningless — "Silo wants
+to run a command" tells the user nothing about what is about to happen. It is the
+same error as projecting `sendText` into an existing terminal, and it is refused
+on the same grounds.
+
+#### List-first addressing is the safety property
+
+Every mutating tool accepts a **stable id only, and rejects a human title** by
+returning the inventory instead. `inspect` is the sole source of ids, so an agent
+must enumerate before it can act. Without this rule, "kill the build server in
+the Build tab" is a model guessing between two tabs named `Build` — unprompted,
+on three of five agents. The forced round trip is cheap; a wrongly killed dev
+server is not.
+
+#### Reads must be summary-first
+
+Tab reads are where a context window dies: a terminal with thousands of lines of
+build output, a chat tab with a 200-turn transcript. `inspect` returns a
+**summary** by default — a chat tab reports its
+[RFC 0061](./0061-session-summary.md) session summary and state, not its
+transcript; a scrollback read is **tail-by-default** with an explicit line
+budget. Full content is opt-in and bounded.
+
+The scrollback read is the one genuine **new capability** here:
+`TerminalService` today has `close`, `create`, `focus`, `rename`, `sendText` and
+`subscribeOsc` but **no way to read a terminal's contents**. Per `AGENTS.md`
+that is a signal to add it to `ctx` — which also makes it the one part of this
+section that **does** widen the public surface, with the full `silo-docs-sync`
+workflow attached.
+
+#### Decided: one workspace only, and the agent never learns the concept
+
+`ctx.agents.getState({ allWorkspaces: true })` already spans every loaded
+workspace, so "summarize the agents in this workspace" could trivially become
+"…in all of them." **It will not.** Every tool here is scoped to a single
+workspace, and `workspaceId` appears in **no tool schema** — the agent is never
+given the concept.
+
+The reason is conceptual load before it is privacy: an agent that must
+understand workspaces in order to address a tab is harder to prompt and likelier
+to act on the wrong thing. Two reinforcements:
+
+- **It strengthens list-first addressing.** Silo's premise is many projects
+  alive at once, so a cross-workspace inventory would routinely contain
+  colliding titles — a `Build` tab in three workspaces. Single-workspace scope
+  removes the ambiguity the addressing rule exists to defend against, instead of
+  relying on the rule to survive it.
+- **It is the simplest thing that meets the requirement**, which is what
+  `AGENTS.md` asks for. Cross-workspace reach stays available later as an
+  explicit, separately gated argument; since adding it is purely additive,
+  designing for it now would be the speculative abstraction the engineering
+  principles warn against.
+
+**"Current workspace" means the workspace owning the agent's own chat tab, bound
+at `session/new` — not whichever workspace is focused.** This is the part worth
+stating precisely: if scope followed focus, the agent's view of the world would
+shift underneath it when the user switches workspaces mid-turn, and a `tabId`
+captured at the start of a turn could resolve somewhere else by the end of it.
+Scope is fixed for the life of the session.
+
+#### What is out
+
+**Mutating arbitrary web content.** Driving a third-party page's DOM from an
+agent tool is browser automation, not a Silo capability. Note this is _not_ what
+ask 2 wanted — see the source-backed framing above, which is strictly better:
+edit the source, let the tab re-render.
+
+**Writing into a terminal**, per the discriminator above.
+
+**Scope note.** This section stays in this RFC rather than splitting out, as
+three sequenced phases — the shape
+[`change-planning-convention.md`](../change-planning-convention.md) prescribes
+for a multi-phase change: collapse back to this proposal with
+`status: accepted` after each phase, then re-expand for the next. The
+tool-by-tool schema is deliberately not pinned down here; it gets fixed in phase
+3's planning package, once phases 1–2 have exercised the endpoint, the gate and
+the addressing rule against something smaller.
+
+If any of this does need to move out, the **designated seam is the pair that
+widens `@silo-code/sdk`** — the terminal scrollback read and the URL-opener
+contribution point. Not on size but on kind: both add public API and so carry
+the `silo-docs-sync` workflow, a roadmap badge and a public-API review bar,
+while everything else here is host-internal. Phase 3 is ordered so `inspect`,
+and `open` for paths and untitled buffers, ship without either.
+
+### 7. Phasing
+
+**Phase 1 — `handoff`.** The HTTP endpoint and its token, the registry, the
+permission gate, the depth cap, `mcpServers` populated on all three call sites,
+and the `silo_handoff` tool. No completion route. Ships a working feature on
+five agents.
+
+**Phase 2 — `spawn_thread`.** The `notify: "prompt"` route: the per-session
+delivery queue with batching, idle detection, and transcript rendering of a
+delivered result. The idle gate it needs is **already tracked** —
+`promptsInFlight`, `agentTurnOpen`, `toolCallsInFlight` and the quiescence timer
+all live in one per-session closure (`acp-sessions-service.ts:678–752`), so the
+queue is new code beside existing state rather than new bookkeeping.
+
+**Phase 3 — workspace tools (§6).** `silo_workspace_inspect` first: read-only,
+no gate, and it exercises the addressing and summary rules against something
+that cannot break anything — while already delivering asks 1, 2 and 4 on its
+own, since source provenance is all ask 2 needs. Then `_control` — `open` for file paths and
+untitled buffers (asks 3 and 4 of the open-a-tab set), plus the persistent
+`create`, `terminate`, `focus`, `reload` — and `_message` (riding phase 2's
+queue). Two pieces widen `@silo-code/sdk` and are
+therefore their own work, deferrable without blocking the rest: the terminal
+scrollback read, and the URL-opener contribution point that "open the dev server
+in a viewer" needs.
+
+`render_ui` (RFC 0067) is a further consumer of the same endpoint and is
+independent of every phase — it returns promptly and needs no registry entry.
+
+**pi's support is unknown, so the design must degrade cleanly rather than
+assume either way.** `session/new` on `pi-acp` accepts a populated `mcpServers`
+without error and no server is spawned — but a re-probe with both sides upgraded
+(`pi-acp@0.0.35`, `pi` 1.8.0) could not establish whether that is pi ignoring
+the parameter or merely connecting servers lazily, because pi has no reachable
+model on the probe machine and its turns die in the model layer. The earlier
+"silently ignored" verdict is **withdrawn** —
+[`acp-mcp-recon.md` §6c](../acp-mcp-recon.md) carries the retraction and what
+would settle it.
+
+The design consequence is the same under either answer, which is why this does
+not block the RFC: **`handoff` and `spawn_thread` are registered only for agents
+whose `mcpServers` support has been positively verified** — an agent that
+silently drops the parameter must get no tool at all rather than a tool that
+does nothing. `mcpCapabilities` cannot be used to detect this (§2), so support
+is a **per-agent catalog fact**, recorded in `acpLaunch` from a run, exactly as
+`systemPromptAppend` was. pi's entry stays unset until a probe with a live model
+says otherwise.
+
+## Alternatives considered
+
+- **stdio MCP server per session.** Loses on the two-hop argument in §2. Worth
+  revisiting only if the endpoint ever needs to outlive the host process.
+- **Hold the MCP `tools/call` open until the thread finishes.** The obvious
+  design, and dead on arrival: Cursor cancels any tool call at a hard 60s that
+  **progress notifications do not reset**. Copilot (180s) and OpenCode (60s) can
+  be extended indefinitely with progress, Claude and Codex held 300s unassisted
+  — but one agent with an unextendable ceiling makes a blocking design
+  unportable.
+- **MCP progress notifications as the result channel.** They keep a call alive
+  but cannot carry a result into the model's context, and don't help Cursor
+  anyway.
+- **In-turn polling** (`check_thread` in a loop). Keeps everything in one turn
+  but burns tokens and still hits Cursor's 60s if the tool sleeps.
+- **Ride the vendor `_meta` subagent path** that RFC 0055 already reads.
+  Claude-only, and 0055's own open items record that it gives **no finish
+  signal** — the thing `spawn_thread` needs most.
+- **Expose agent-tool registration to extensions via `ctx`.** The natural
+  eventual shape, deferred on purpose: the tool contract and the trust model
+  should be proven with two first-party tools before any of it becomes public
+  API, per the roadmap's `planned` → `stable` flow.
+
+## Decision
+
+_Open — `draft`._
