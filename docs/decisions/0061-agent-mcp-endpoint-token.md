@@ -60,6 +60,7 @@ else is refused before the webview is touched.
 **A Silo-owned tool call is additionally gated by Silo's own permission ask**,
 keyed on the tool, delivered through the permission surface the Chat panel
 already renders — never delegated to the agent's own flow — and failing closed.
+**Withdrawn the same day — see the amendment below.**
 
 **This narrows ADR 0049 rather than reversing it.** 0049 decided the transport
 for _the Control API_, whose client is Silo's own executable run by the same
@@ -94,11 +95,9 @@ merging them widens whichever surface is most exposed.
 **`tiny_http` becomes a normal dependency** rather than one pulled in only by
 the dev-only `automation` feature, so it is in the shipped binary.
 
-**The consent story is Silo's, which means it cannot be skipped by choosing an
-agent.** Because the gate is the host's rather than the protocol's, a tool
-behaves the same on codex (which never asks) as on claude (which does). The
-cost is that Silo now owns prompt wording and fail-closed behaviour for a class
-of request the user did not initiate.
+**There is no consent step at all in phase 1** — see the amendment below. The
+only tool is a dev-only echo, so there is nothing to consent to; a tool that
+_does_ something cannot ship until consent is solved outside the call.
 
 **Per-agent support is a catalog fact, not a negotiation.** Tools are offered
 only where `mcpServers` support has been positively verified by a run, in the
@@ -139,11 +138,51 @@ undoing it would mean moving every tool.
 - **Gate on `agentCapabilities.mcpCapabilities`.** Rejected as unreliable in
   both directions, per the probe.
 - **Delegate consent to the agent's own `session/request_permission`.**
-  Rejected: three of five agents never send one for an MCP tool call, so on
-  those the tool would run with nobody asked.
+  Rejected as a _guarantee_: three of five agents never send one for an MCP tool
+  call, so on those the tool would run with nobody asked. It is, however, what
+  now happens by default on claude and copilot, which do ask per call and which
+  the user's own auto-accept setting governs — see the amendment.
 - **Expose tool registration to extensions through `ctx`.** The natural eventual
   shape, **deferred** rather than rejected: the tool contract and the trust model
   should be proven with first-party tools before any of it becomes public API.
+
+## Amendment, 2026-12-08 — the per-call host gate is withdrawn
+
+The gate above was built and then **disproved by the first run against a real
+agent**, on the same day. It is removed from phase 1 rather than left in a shape
+now known to be wrong.
+
+**What happened.** Claude discovered and called `silo_echo` (via `ToolSearch`,
+as `mcp__silo__silo_echo`), Silo raised its approval prompt in the tab — and the
+endpoint's reply deadline fired while the prompt was still on screen. The agent
+received a transport error and reported that "Silo's tool channel is not working
+right now."
+
+**Why no deadline fixes it.** An MCP `tools/call` is a synchronous request with
+a hard ceiling: Cursor cancels at 60s and progress notifications do not reset it
+(the recon measured this). A human approval is unbounded. So **a `tools/call`
+cannot wait for a person on any agent**, and the original decision's "gated per
+call" is not a tuning problem but an unbuildable shape. This is the same
+constraint the recon raised about long-running _work_; it applies identically to
+waiting for a _human_, which the original decision missed.
+
+**What replaces it in phase 1: nothing.** The only tool is an echo registered in
+development builds only. There is nothing worth asking about, and the simplest
+implementation that meets the requirement is no consent step — which also
+removes the broken path rather than leaving it wired.
+
+**What phase 2 owes.** A tool that spends tokens or writes files needs consent
+**granted outside the call** — per session, or at settings time like extension
+permissions (ADR 0006 / ADR 0015) — so that the call itself never blocks. The
+agent's own flow is not a substitute, and this is the measured reason why: it
+asks per call on **claude** and **copilot** only, and **codex, cursor and
+opencode issue no `session/request_permission` at all** for an MCP tool call.
+So on three of five agents, disabling the agent's auto-accept changes nothing —
+there is no prompt to re-enable. Phase 2 must not ship a consequential tool
+before this is decided.
+
+The rest of this ADR — the transport, the per-connection token, the loopback
+check, and the narrowing of ADR 0049 — stands unchanged.
 
 ## References
 

@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import { handleMcpFrame } from "./mcp-protocol";
 import type { McpHandlerDeps } from "./mcp-protocol";
 import type { AgentTool } from "./agent-tool-registry";
-import type { AgentToolGateAnswer } from "./agent-tool-gate";
 
 function tool(over: Partial<AgentTool> = {}): AgentTool {
   return {
@@ -10,8 +9,6 @@ function tool(over: Partial<AgentTool> = {}): AgentTool {
     title: "Probe",
     description: "A probe.",
     inputSchema: { type: "object" },
-    gate: "none",
-    permissionTitle: () => "Silo wants to probe",
     run: () => "probed",
     ...over,
   };
@@ -21,7 +18,6 @@ function deps(over: Partial<McpHandlerDeps> = {}): McpHandlerDeps {
   return {
     tools: [],
     serverVersion: "0.85.0",
-    requestGate: async () => "allowed",
     ...over,
   };
 }
@@ -92,13 +88,12 @@ describe("tools/list", () => {
     ]);
   });
 
-  it("leaks neither the gate nor the implementation to the agent", async () => {
+  it("does not leak the implementation to the agent", async () => {
     const frame = await handleMcpFrame(
       { id: 2, method: "tools/list" },
-      deps({ tools: [tool({ gate: "ask" })] }),
+      deps({ tools: [tool()] }),
     );
     const [described] = result(frame).tools as [Record<string, unknown>];
-    expect(described).not.toHaveProperty("gate");
     expect(described).not.toHaveProperty("run");
   });
 
@@ -134,7 +129,7 @@ describe("unknown methods", () => {
 });
 
 describe("tools/call", () => {
-  it("runs an ungated tool and returns its text", async () => {
+  it("runs a tool and returns its text", async () => {
     const frame = await handleMcpFrame(
       {
         id: 5,
@@ -186,80 +181,6 @@ describe("tools/call", () => {
     const { text, isError } = toolText(frame);
     expect(isError).toBe(true);
     expect(text).toContain("silo_handoff");
-  });
-
-  it("asks before running a gated tool", async () => {
-    const requestGate = vi.fn(async () => "allowed" as AgentToolGateAnswer);
-    const run = vi.fn(() => "probed");
-    await handleMcpFrame(
-      {
-        id: 7,
-        method: "tools/call",
-        params: { name: "silo_probe", arguments: { word: "x" } },
-      },
-      deps({ tools: [tool({ gate: "ask", run })], requestGate }),
-    );
-    expect(requestGate).toHaveBeenCalledTimes(1);
-    expect(requestGate.mock.calls[0][0]).toMatchObject({
-      args: { word: "x" },
-    });
-    expect(run).toHaveBeenCalled();
-  });
-
-  it("never asks about an ungated tool", async () => {
-    const requestGate = vi.fn(async () => "allowed" as AgentToolGateAnswer);
-    await handleMcpFrame(
-      { id: 7, method: "tools/call", params: { name: "silo_probe" } },
-      deps({ tools: [tool({ gate: "none" })], requestGate }),
-    );
-    expect(requestGate).not.toHaveBeenCalled();
-  });
-
-  it("does not run a gated tool the user declined", async () => {
-    const run = vi.fn(() => "probed");
-    const frame = await handleMcpFrame(
-      { id: 8, method: "tools/call", params: { name: "silo_probe" } },
-      deps({
-        tools: [tool({ gate: "ask", run })],
-        requestGate: async () => "denied",
-      }),
-    );
-    expect(run).not.toHaveBeenCalled();
-    expect(toolText(frame).isError).toBe(true);
-  });
-
-  it("does not run a gated tool nobody could be asked about", async () => {
-    const run = vi.fn(() => "probed");
-    const frame = await handleMcpFrame(
-      { id: 9, method: "tools/call", params: { name: "silo_probe" } },
-      deps({
-        tools: [tool({ gate: "ask", run })],
-        requestGate: async () => undefined,
-      }),
-    );
-    expect(run).not.toHaveBeenCalled();
-    expect(toolText(frame).isError).toBe(true);
-  });
-
-  // A throwing gate must become a denial, not an allow and not a transport
-  // error — the agent would retry the latter.
-  it("denies when the gate itself throws", async () => {
-    const run = vi.fn(() => "probed");
-    const log = vi.fn();
-    const frame = await handleMcpFrame(
-      { id: 10, method: "tools/call", params: { name: "silo_probe" } },
-      deps({
-        tools: [tool({ gate: "ask", run })],
-        requestGate: async () => {
-          throw new Error("no session");
-        },
-        log,
-      }),
-    );
-    expect(run).not.toHaveBeenCalled();
-    expect(frame).not.toHaveProperty("error");
-    expect(toolText(frame).isError).toBe(true);
-    expect(log).toHaveBeenCalled();
   });
 
   it("reports a throwing tool as a result carrying its message", async () => {
@@ -320,15 +241,20 @@ describe("the answer always correlates", () => {
       { id: 23, method: "tools/call", params: { name: "nope" } },
     ],
     [
-      "a denied tool",
+      "a throwing tool",
       { id: 24, method: "tools/call", params: { name: "silo_probe" } },
     ],
   ])("answers %s with the id it was asked on", async (_case, request) => {
     const frame = await handleMcpFrame(
       request,
       deps({
-        tools: [tool({ gate: "ask" })],
-        requestGate: async () => "denied",
+        tools: [
+          tool({
+            run: () => {
+              throw new Error("boom");
+            },
+          }),
+        ],
       }),
     );
     expect(frame.id).toBe(request.id);

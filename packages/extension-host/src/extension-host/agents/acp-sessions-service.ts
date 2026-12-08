@@ -47,13 +47,6 @@ import { agentsChannel } from "./agents-channel";
 import { createAcpTransport } from "./acp-transport";
 import { agentById, configDirEnvVarForAgent } from "./agent-catalog";
 import {
-  gateAnswerForOption,
-  TOOL_GATE_ALLOW_OPTION,
-  TOOL_GATE_DENY_OPTION,
-  type AgentToolGateAnswer,
-} from "./agent-tool-gate";
-import type { AgentTool, AgentToolArgs } from "./agent-tool-registry";
-import {
   bindAgentMcp,
   registerAgentMcpConnection,
   releaseAgentMcp,
@@ -692,14 +685,6 @@ export function createAgentSessionsService(
        * follow-up existed nowhere outside the panel's React state.
        */
       const pendingElicitations = new Map<string, { interrupt: () => void }>();
-      /**
-       * Silo-owned tool calls waiting on the user (RFC 0070). Same contract as
-       * {@link pendingElicitations}: the set is this session's memory of "a
-       * Silo tool is blocked on a human", and `dispose()` strands each one as a
-       * denial rather than letting it hang until the endpoint's deadline.
-       */
-      const pendingToolGates = new Set<{ interrupt: () => void }>();
-      let toolGateSeq = 0;
       // --- agent-initiated turn tracking (see `chat-turn-signals.ts`) -------
       // A turn the host asked for is owned by its `prompt()` call, start to
       // end. Anything arriving while this is zero belongs to a turn the agent
@@ -1020,90 +1005,6 @@ export function createAgentSessionsService(
         noteAgentActivity();
       }
 
-      /**
-       * Ask the user to approve one **Silo-owned** tool call (RFC 0070 R6,
-       * ADR 0061).
-       *
-       * **Silo asks, not the agent.** Codex, Cursor and OpenCode issue no
-       * `session/request_permission` at all for an MCP tool call, so on three
-       * of five agents a Silo tool would otherwise run with nobody consulted.
-       *
-       * It rides the **existing** permission surface — the same
-       * `permissionListeners` an agent's own request fans out to — so the Chat
-       * panel renders it with no change and nothing is added to
-       * `@silo-code/sdk`. A second consent path would need its own UI, its own
-       * journal rendering and its own fail-closed rule.
-       *
-       * The asymmetry worth knowing: an agent's request is *not* a safety
-       * boundary (it routes through only if it chooses to), while this one is —
-       * the call cannot start without it. Hence the title is Silo's prose
-       * rather than the agent's, and the option ids are namespaced so they
-       * cannot collide with the protocol's own vocabulary.
-       *
-       * Resolves `undefined` when nobody could be asked, which
-       * `decideToolGate` reads as a denial. Never rejects: a throwing gate
-       * would reach the agent as a transport fault and be retried.
-       */
-      function requestToolGate(input: {
-        tool: AgentTool;
-        args: AgentToolArgs;
-      }): Promise<AgentToolGateAnswer | undefined> {
-        if (disposed || permissionListeners.size === 0) {
-          return Promise.resolve(undefined);
-        }
-        return new Promise((resolve) => {
-          let answered = false;
-          const settle = (optionId: string | undefined): void => {
-            if (answered) return;
-            answered = true;
-            pendingToolGates.delete(entry);
-            clearBlockedOnUser();
-            resolve(gateAnswerForOption(optionId));
-          };
-          // Registered so `dispose()` can strand it honestly: without this the
-          // promise would hang until the endpoint's own deadline fired, and
-          // the agent would be told Silo timed out rather than that the
-          // session went away.
-          const entry = { interrupt: () => settle(undefined) };
-          pendingToolGates.add(entry);
-          const request: AgentPermissionRequest = {
-            toolCallId: `silo-tool:${infoId}:${++toolGateSeq}`,
-            title: input.tool.permissionTitle(input.args),
-            options: [
-              {
-                optionId: TOOL_GATE_ALLOW_OPTION,
-                name: "Allow",
-                kind: "allow_once",
-              },
-              {
-                optionId: TOOL_GATE_DENY_OPTION,
-                name: "Deny",
-                kind: "reject_once",
-              },
-            ],
-            // No ACP request exists behind this one, so `raw` carries Silo's
-            // own description of the call rather than protocol params.
-            raw: {
-              _silo: { tool: input.tool.name, arguments: input.args },
-            },
-            respond: settle,
-          };
-          for (const l of permissionListeners) {
-            try {
-              l(request);
-            } catch (err) {
-              agentsChannel.debug(
-                `chat session tool-gate listener threw: ${err}`,
-              );
-            }
-          }
-          // A listener may have answered synchronously (a panel's Auto
-          // Accept), which is not a turn blocked on a human — same rule as
-          // `onPermission` below.
-          if (!answered) raiseBlockedOnUser();
-        });
-      }
-
       const callbacks: AcpClientCallbacks = {
         onUpdate(update, sessionId) {
           // --- classify the frame (RFC 0057) ----------------------------
@@ -1401,8 +1302,10 @@ export function createAgentSessionsService(
           : undefined) === "verified";
       // Our own handle on this connection, not the ACP session id: the token
       // has to exist in the request that *mints* that id, and `session/load`
-      // may hand back a different one.
-      const mcpConnectionId = `chat:${infoId}:${++mcpConnectionSeq}`;
+      // may hand back a different one. The sequence leads so the id is never
+      // ambiguous when `infoId` is still a placeholder — a fresh session binds
+      // before it has one.
+      const mcpConnectionId = `mcp:${++mcpConnectionSeq}:${infoId || "new"}`;
       let mcpBinding: AgentMcpBinding | null = null;
       let mcpRegistration: { dispose: () => void } | null = null;
       if (mcpSupported) {
@@ -1411,9 +1314,7 @@ export function createAgentSessionsService(
         // Silo reports that an agent needs signing in.
         mcpBinding = await bindAgentMcp(mcpConnectionId);
         if (mcpBinding) {
-          mcpRegistration = registerAgentMcpConnection(mcpConnectionId, {
-            requestGate: requestToolGate,
-          });
+          mcpRegistration = registerAgentMcpConnection(mcpConnectionId);
         }
       }
 
@@ -2110,12 +2011,8 @@ export function createAgentSessionsService(
           const stranded = [...pendingElicitations.values()];
           pendingElicitations.clear();
           for (const p of stranded) p.interrupt();
-          // Same treatment for a Silo tool call blocked on the user, and in
-          // the same order: strand it as a denial, then revoke the token so no
-          // later frame can arrive on this connection at all (RFC 0070).
-          const strandedGates = [...pendingToolGates];
-          pendingToolGates.clear();
-          for (const g of strandedGates) g.interrupt();
+          // Revoke the endpoint token so no later frame can arrive on this
+          // connection at all (RFC 0070).
           mcpRegistration?.dispose();
           mcpBinding = null;
           void releaseAgentMcp(mcpConnectionId);

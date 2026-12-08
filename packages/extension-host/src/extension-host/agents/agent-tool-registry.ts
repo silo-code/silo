@@ -5,17 +5,26 @@
  * consumer is `render_ui` (RFC 0067), which needs the endpoint and none of the
  * session machinery; `handoff` and `spawn_thread` are phase 2. What is here is
  * one echo tool whose only job is proving the path end to end — agent sees it,
- * agent calls it, the gate asks, the answer comes back.
+ * agent calls it, the answer comes back.
+ *
+ * **There is no consent step, and that is a measured decision rather than an
+ * omission.** RFC 0070 §5 called a host-side per-call gate mandatory; a real
+ * run disproved the shape. An MCP `tools/call` is a synchronous request with a
+ * hard ceiling — Cursor cancels at 60s and progress notifications do not reset
+ * it — so a call cannot wait for a human, and one that tried answered the agent
+ * with a transport error while the prompt was still on screen. Consent for a
+ * tool that *does* something therefore has to be granted outside the call
+ * (per session, or in Settings), which is phase 2's problem; an echo needs
+ * none. Note also that the agent's own permission flow is not a substitute:
+ * codex, cursor and opencode issue no `session/request_permission` at all for
+ * an MCP tool call.
  *
  * **It is registered in development builds only.** A junk tool is not free: an
  * MCP tool arrives behind Claude's `ToolSearch`, so it competes for discovery
- * with the user's own MCP servers, and a gated one would also produce an
- * approval prompt for something that does nothing. A release build therefore
- * binds the endpoint, authenticates, and answers `tools/list` with an empty
- * list until phase 2 gives it something real to say.
+ * with the user's own MCP servers, for a tool that does nothing. A release build
+ * therefore binds the endpoint, authenticates, and answers `tools/list` with an
+ * empty list until phase 2 gives it something real to say.
  */
-
-import type { AgentToolGate } from "./agent-tool-gate";
 
 /** JSON Schema for a tool's arguments, as MCP's `inputSchema`. */
 export type AgentToolInputSchema = Readonly<Record<string, unknown>>;
@@ -31,17 +40,6 @@ export interface AgentTool {
   /** What the model reads to decide whether to call it. */
   readonly description: string;
   readonly inputSchema: AgentToolInputSchema;
-  readonly gate: AgentToolGate;
-  /**
-   * The sentence shown to the **user** when `gate` is `"ask"`.
-   *
-   * A function of the arguments, because a legible prompt is the whole reason
-   * RFC 0070 splits tools by risk rather than by kind: "Silo wants to control
-   * the Build tab" carries meaning, "Silo wants `workspace op=close`" does not.
-   * Phase 1 has only a trivial tool, but the shape has to be right before a
-   * tool that matters uses it.
-   */
-  permissionTitle(args: AgentToolArgs): string;
   /**
    * Do the thing, and return the text the model sees.
    *
@@ -75,15 +73,6 @@ export const ECHO_TOOL: AgentTool = {
       text: { type: "string", description: "The text to echo back." },
     },
     required: ["text"],
-  },
-  // Gated even though it is inert: the gate's delivery path is the part of
-  // phase 1 most worth exercising, and a dev-only tool costs no user anything.
-  gate: "ask",
-  permissionTitle(args) {
-    const text = str(args.text);
-    return text === undefined
-      ? "Silo wants to echo some text back to the agent"
-      : `Silo wants to echo "${text}" back to the agent`;
   },
   run(args) {
     const text = str(args.text);

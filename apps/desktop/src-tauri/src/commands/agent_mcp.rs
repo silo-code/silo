@@ -184,6 +184,17 @@ fn host_is_loopback(host: Option<&str>) -> bool {
     }
 }
 
+/// A JSON-RPC error response.
+///
+/// `id` is a parameter rather than a constant because **it has to be the
+/// request's own**. Answering `null` is a protocol violation, and not a
+/// theoretical one: Claude reported "a malformed JSON-RPC response … an error
+/// object with a null id" the first time the timeout path fired against a real
+/// agent, and treated the whole tool channel as broken.
+fn error_frame(id: Value, code: i32, message: String) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
+}
+
 /// A JSON-RPC frame that carries no `id` is a notification: it must be
 /// acknowledged, never answered.
 fn is_notification(frame: &Value) -> bool {
@@ -405,13 +416,11 @@ fn handle_request<R: Runtime>(app: &AppHandle<R>, mut request: tiny_http::Reques
             // A parse error is answered in JSON-RPC's own vocabulary rather
             // than as an HTTP error, so a client reports it as a protocol fault
             // instead of a transport one.
+            // Null is correct here and only here: the body did not parse, so
+            // there is no id to echo.
             respond_json(
                 request,
-                &json!({
-                    "jsonrpc": "2.0",
-                    "id": Value::Null,
-                    "error": { "code": -32700, "message": format!("parse error: {e}") }
-                }),
+                &error_frame(Value::Null, -32700, format!("parse error: {e}")),
             );
             return;
         }
@@ -424,16 +433,15 @@ fn handle_request<R: Runtime>(app: &AppHandle<R>, mut request: tiny_http::Reques
         return;
     }
 
+    // Captured before the frame is moved: an error response **must** carry the
+    // request's own id. Answering `null` instead is a protocol violation, and
+    // not a theoretical one — Claude reported exactly that ("a malformed
+    // JSON-RPC response … an error object with a null id") the first time this
+    // path fired against a real agent.
+    let id = frame.get("id").cloned().unwrap_or(Value::Null);
     match round_trip(app, &connection_id, frame) {
         Ok(reply) => respond_json(request, &reply),
-        Err(message) => respond_json(
-            request,
-            &json!({
-                "jsonrpc": "2.0",
-                "id": Value::Null,
-                "error": { "code": -32603, "message": message }
-            }),
-        ),
+        Err(message) => respond_json(request, &error_frame(id, -32603, message)),
     }
 }
 
@@ -641,6 +649,22 @@ mod tests {
         let (mut tokens, token) = table("chat:1");
         revoke_tokens(&mut tokens, "chat:999");
         assert!(token_owner(&tokens, Some(&format!("Bearer {token}"))).is_some());
+    }
+
+    #[test]
+    fn an_error_response_echoes_the_requests_own_id() {
+        // Measured against a real agent: answering `null` made Claude report
+        // the whole Silo tool channel as broken rather than this one call as
+        // failed.
+        let frame = error_frame(json!(7), -32603, "nope".into());
+        assert_eq!(frame["id"], json!(7));
+        assert_eq!(frame["error"]["code"], json!(-32603));
+        assert_eq!(frame["jsonrpc"], json!("2.0"));
+        // A string id is equally valid on the wire and must survive.
+        assert_eq!(error_frame(json!("abc"), -1, "x".into())["id"], json!("abc"));
+        // Null stays available for the one case that has no id: a body that
+        // did not parse at all.
+        assert_eq!(error_frame(Value::Null, -32700, "x".into())["id"], Value::Null);
     }
 
     #[test]

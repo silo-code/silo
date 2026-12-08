@@ -131,7 +131,7 @@ describe("answering a frame", () => {
   });
 
   it("serves the registered connection's tools", async () => {
-    registerAgentMcpConnection("c1", { requestGate: async () => "allowed" });
+    registerAgentMcpConnection("c1");
     const frame = await roundTrip("c1", {
       jsonrpc: "2.0",
       id: 2,
@@ -141,22 +141,17 @@ describe("answering a frame", () => {
     expect(tools.map((t) => t.name)).toContain("silo_echo");
   });
 
-  it("runs a tool the connection's gate allowed", async () => {
-    registerAgentMcpConnection("c1", { requestGate: async () => "allowed" });
+  it("runs a tool for a live connection and echoes its text", async () => {
+    registerAgentMcpConnection("c1");
     const frame = await roundTrip("c1", toolCall("silo_echo", { text: "hi" }));
     expect(isError(frame)).toBe(false);
-  });
-
-  it("refuses a tool the connection's gate denied", async () => {
-    registerAgentMcpConnection("c1", { requestGate: async () => "denied" });
-    expect(
-      isError(await roundTrip("c1", toolCall("silo_echo", { text: "hi" }))),
-    ).toBe(true);
+    const content = (frame.result as { content: [{ text: string }] }).content;
+    expect(content[0].text).toBe("silo_echo: hi");
   });
 
   // A frame can arrive for a connection that has just been disposed: the token
-  // is revoked, but one request may already be in Rust's hands. No session
-  // means nobody to ask, which the gate reads as a denial.
+  // is revoked, but one request may already be in Rust's hands. It is served no
+  // tools, so it answers "no such tool" rather than running anything.
   it("serves no tools at all to an unregistered connection", async () => {
     const frame = await roundTrip("ghost", {
       jsonrpc: "2.0",
@@ -171,15 +166,13 @@ describe("answering a frame", () => {
   });
 
   it("stops serving a connection once it is disposed", async () => {
-    const reg = registerAgentMcpConnection("c1", {
-      requestGate: async () => "allowed",
-    });
+    const reg = registerAgentMcpConnection("c1");
     reg.dispose();
     expect(isError(await roundTrip("c1", toolCall("silo_echo")))).toBe(true);
   });
 
   it("reports Silo's own version in the handshake", async () => {
-    registerAgentMcpConnection("c1", { requestGate: async () => "allowed" });
+    registerAgentMcpConnection("c1");
     const frame = await roundTrip("c1", {
       jsonrpc: "2.0",
       id: 3,
@@ -191,13 +184,15 @@ describe("answering a frame", () => {
   });
 
   // Rust is blocking an HTTP request on the reply, and an agent left waiting
-  // retries the call — so a throwing gate must still produce an answer.
-  it("answers even when the gate throws", async () => {
-    registerAgentMcpConnection("c1", {
-      requestGate: async () => {
-        throw new Error("boom");
-      },
+  // retries the call — so every frame must come back answered.
+  it("answers a frame for an unknown method rather than dropping it", async () => {
+    registerAgentMcpConnection("c1");
+    const frame = await roundTrip("c1", {
+      jsonrpc: "2.0",
+      id: 9,
+      method: "server/discover",
     });
-    expect(isError(await roundTrip("c1", toolCall("silo_echo")))).toBe(true);
+    expect(frame).toHaveProperty("error");
+    expect(frame.id).toBe(9);
   });
 });

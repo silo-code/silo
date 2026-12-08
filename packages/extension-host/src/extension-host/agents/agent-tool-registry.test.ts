@@ -12,7 +12,7 @@ describe("agentToolsFor (RFC 0070 R9)", () => {
 
   // A junk tool is not free in a release build: an MCP tool arrives behind
   // Claude's ToolSearch, so it competes for discovery with the user's own MCP
-  // servers, and a gated one would prompt for something that does nothing.
+  // servers, for a tool that does nothing.
   it("serves nothing in a release build", () => {
     expect(agentToolsFor(false)).toEqual([]);
   });
@@ -37,10 +37,6 @@ describe("agentToolByName", () => {
 });
 
 describe("ECHO_TOOL", () => {
-  it("is gated, so phase 1 exercises the permission path", () => {
-    expect(ECHO_TOOL.gate).toBe("ask");
-  });
-
   it("declares an object schema with a required text argument", () => {
     expect(ECHO_TOOL.inputSchema).toMatchObject({
       type: "object",
@@ -64,15 +60,14 @@ describe("ECHO_TOOL", () => {
     expect(result).toMatch(/text/);
   });
 
-  it("names the text in its permission prompt, so the user sees what it is", () => {
-    // A legible prompt is why RFC 0070 splits tools by risk: "Silo wants to
-    // echo "x"" means something, "Silo wants to run a tool" does not.
-    expect(ECHO_TOOL.permissionTitle({ text: "ZARQUON" })).toContain("ZARQUON");
-  });
-
-  it("still produces a prompt when the arguments are unusable", () => {
-    expect(ECHO_TOOL.permissionTitle({})).toBeTruthy();
-    expect(ECHO_TOOL.permissionTitle({ text: 42 })).toBeTruthy();
+  // RFC 0070 §5 called a per-call host gate mandatory; a real run showed a
+  // synchronous tools/call cannot wait for a human (Cursor cancels at a hard
+  // 60s). Consent for a tool that does something has to be granted outside the
+  // call, which is phase 2's problem — so a tool declares no gate at all, and
+  // this pins that rather than leaving it to drift back.
+  it("declares no consent step of its own", () => {
+    expect(ECHO_TOOL).not.toHaveProperty("gate");
+    expect(ECHO_TOOL).not.toHaveProperty("permissionTitle");
   });
 
   it("returns synchronously, since a slow tool is retried by the agent", () => {

@@ -7,12 +7,12 @@
  * interpreting them — the same split as the ACP layer, where Rust is a pipe and
  * every decision is TypeScript.
  *
- * **Pure on purpose.** No Tauri, no timers, no session lookup: the registry and
- * the gate arrive as {@link McpHandlerDeps}. Every branch worth testing — an
- * unknown method, an unknown tool, a refused gate, a throwing tool — is then
- * reachable in a unit test, which matters more here than usual because each of
- * these failures is otherwise *silent*: the agent reports that the tool does
- * not exist and nothing is logged anywhere.
+ * **Pure on purpose.** No Tauri, no timers, no session lookup: the registry
+ * arrives as {@link McpHandlerDeps}. Every branch worth testing — an unknown
+ * method, an unknown tool, a throwing tool — is then reachable in a unit test,
+ * which matters more here than usual because each of these failures is
+ * otherwise *silent*: the agent reports that the tool does not exist and
+ * nothing is logged anywhere.
  *
  * Three protocol details the probe behind RFC 0070 turned up, each of which
  * would look like "the tool is missing" if got wrong:
@@ -26,11 +26,17 @@
  * - **The client's `protocolVersion` is echoed back** rather than asserted. The
  *   catalog spans several MCP client versions and none of them negotiated
  *   anything in the probe.
+ * - **An error response carries the request's own `id`.** Answering `null` made
+ *   a real agent report the whole tool channel as broken rather than this one
+ *   call as failed.
+ *
+ * **There is no consent step in this path**, and that is deliberate — see
+ * `agent-tool-registry.ts`. A `tools/call` is synchronous with a hard ceiling,
+ * so it cannot wait for a human; consent for a tool that does something has to
+ * be granted outside the call, which is phase 2's problem.
  */
 
-import type { AgentTool, AgentToolArgs } from "./agent-tool-registry";
-import { decideToolGate } from "./agent-tool-gate";
-import type { AgentToolGateAnswer } from "./agent-tool-gate";
+import type { AgentTool } from "./agent-tool-registry";
 import { SILO_MCP_SERVER_NAME } from "./mcp-session-binding";
 
 /** The MCP revision Silo answers with when a client names none. */
@@ -62,18 +68,6 @@ export interface McpHandlerDeps {
   readonly tools: readonly AgentTool[];
   /** Silo's version, for `serverInfo`. */
   readonly serverVersion: string;
-  /**
-   * Ask the user about one call.
-   *
-   * Resolves `undefined` when nobody could be asked — no listener, a disposed
-   * session — which {@link decideToolGate} treats as a denial. It must never
-   * reject: a throwing gate would become a transport error and the agent would
-   * retry.
-   */
-  requestGate(input: {
-    readonly tool: AgentTool;
-    readonly args: AgentToolArgs;
-  }): Promise<AgentToolGateAnswer | undefined>;
   /** Diagnostics, routed to the Output panel by the caller. */
   log?(message: string): void;
 }
@@ -172,24 +166,6 @@ async function handleToolCall(
     // A result rather than an error: the model is told the tool is unknown and
     // moves on, instead of treating it as a transport fault and retrying.
     return toolResult(id, `Silo has no tool named "${name}".`, true);
-  }
-
-  let answer: AgentToolGateAnswer | undefined;
-  if (tool.gate !== "none") {
-    try {
-      answer = await deps.requestGate({ tool, args });
-    } catch (error) {
-      // A gate that throws must not become an allow, and must not become a
-      // transport error either.
-      deps.log?.(`${tool.name}: gate failed: ${String(error)}`);
-      answer = undefined;
-    }
-  }
-
-  const decision = decideToolGate({ gate: tool.gate, answer });
-  if (!decision.allowed) {
-    deps.log?.(`${tool.name}: denied`);
-    return toolResult(id, decision.reason ?? "Denied.", true);
   }
 
   try {

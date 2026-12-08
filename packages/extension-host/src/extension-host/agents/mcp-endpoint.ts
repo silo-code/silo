@@ -23,24 +23,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 import { appVersion } from "../../services/tauri-app";
 import { agentsChannel } from "./agents-channel";
-import type { AgentTool, AgentToolArgs } from "./agent-tool-registry";
 import { agentTools } from "./agent-tool-registry";
-import type { AgentToolGateAnswer } from "./agent-tool-gate";
 import { handleMcpFrame } from "./mcp-protocol";
 import type { McpRequestFrame } from "./mcp-protocol";
 import type { AgentMcpBinding } from "./mcp-session-binding";
-
-/** What a Chat session must provide to serve tool calls on its connection. */
-export interface AgentMcpConnection {
-  /**
-   * Ask the user about one tool call. Resolve `undefined` when nobody could be
-   * asked — that is a denial, decided in `agent-tool-gate.ts`.
-   */
-  requestGate(input: {
-    readonly tool: AgentTool;
-    readonly args: AgentToolArgs;
-  }): Promise<AgentToolGateAnswer | undefined>;
-}
 
 interface RequestEvent {
   readonly id: number;
@@ -48,21 +34,28 @@ interface RequestEvent {
   readonly frame: McpRequestFrame;
 }
 
-/** Live connections, by the id Rust resolved from the request's token. */
-const connections = new Map<string, AgentMcpConnection>();
+/**
+ * Connection ids with a live Chat session behind them, as resolved by Rust from
+ * a request's token.
+ *
+ * Membership is the whole state: a frame whose connection is not in here is
+ * served no tools. That is not redundant with the token — a token is revoked on
+ * dispose, but a frame may already be in Rust's hands when it is, so this is
+ * what makes that frame harmless rather than racy.
+ */
+const connections = new Set<string>();
 
 let bridge: Promise<void> | null = null;
 let version: Promise<string> | null = null;
 
 /**
- * Register the session that owns one connection id, so its tool calls can be
- * gated against it. Call this **before** handing the binding to the agent.
+ * Mark one connection id as having a live Chat session behind it. Call this
+ * **before** handing the binding to the agent, and dispose it on teardown.
  */
-export function registerAgentMcpConnection(
-  connectionId: string,
-  connection: AgentMcpConnection,
-): { dispose: () => void } {
-  connections.set(connectionId, connection);
+export function registerAgentMcpConnection(connectionId: string): {
+  dispose: () => void;
+} {
+  connections.add(connectionId);
   return {
     dispose: () => {
       connections.delete(connectionId);
@@ -151,16 +144,12 @@ async function attach(): Promise<void> {
 async function answer(request: RequestEvent): Promise<void> {
   const { id, connectionId, frame } = request;
   try {
-    const connection = connections.get(connectionId);
-    const tools = connection ? agentTools() : [];
+    // A frame for a connection whose session is gone is served no tools, so it
+    // answers "no such tool" rather than running anything.
+    const tools = connections.has(connectionId) ? agentTools() : [];
     const result = await handleMcpFrame(frame, {
       tools,
       serverVersion: await hostVersion(),
-      requestGate: async (input) =>
-        // No connection means no session to ask, which the gate reads as a
-        // denial. It happens when a session is disposed while a call is in
-        // flight — the token is revoked, but a frame may already be here.
-        connection ? await connection.requestGate(input) : undefined,
       log: (message) => agentsChannel.debug(`[${connectionId}] ${message}`),
     });
     await emit("agent-mcp://reply", { id, frame: result });

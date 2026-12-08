@@ -72,7 +72,6 @@ Nothing in §1–§6 is withdrawn by this; the sequencing changed, not the desig
   which is the split §2 argued for.
 - **`mcpServers` on all three call sites**, resolved from a provider per call
   rather than a captured array.
-- A **host-side permission gate** per tool, failing closed.
 - A per-agent **`acpLaunch.mcpServers: "verified"`** catalog fact, seeded for
   claude, codex, copilot, cursor and opencode; unset for pi.
 - One **`silo_echo`** tool, registered in development builds only.
@@ -273,12 +272,24 @@ architecture is cheap, and the main thing not to design around.
 
 ### 5. Trust and safety
 
-- **A host-side permission gate is mandatory.** Codex, Cursor and OpenCode
-  issued **no `session/request_permission` at all** for an MCP tool call — codex
-  auto-approves via its own in-process "Guardian Review". Spawning an agent costs
-  tokens and can write files, so on three of five agents it would happen with
-  nobody asked. The gate has to be Silo's own, keyed on the tool, not delegated
-  to the agent's permission flow.
+- **A host-side permission gate is mandatory — but it cannot be per call.**
+  Codex, Cursor and OpenCode issued **no `session/request_permission` at all**
+  for an MCP tool call — codex auto-approves via its own in-process "Guardian
+  Review". Spawning an agent costs tokens and can write files, so on three of
+  five agents it would happen with nobody asked, and disabling the agent's own
+  auto-accept cannot help: there is no prompt to re-enable.
+
+  **Correction from phase 1, which built the per-call version and watched it
+  fail.** A `tools/call` is synchronous with a hard ceiling — Cursor cancels at
+  60s, unresettable — so the call cannot wait for a human. The first real run
+  answered the agent with a transport error while the approval prompt was still
+  on screen, and the agent reported Silo's whole tool channel as broken. So the
+  gate must be **granted outside the call** — per session, or at settings time
+  like extension permissions — and phase 1 ships **no** consent step at all,
+  because its only tool is a dev-only echo. See
+  [ADR 0061](../decisions/0061-agent-mcp-endpoint-token.md)'s amendment.
+  **Phase 2 must settle this before shipping a tool that does anything.**
+
 - **Depth cap and parent chain.** A spawned thread can call `spawn_thread`. The
   `depth` field and a cap belong in the registry from the first commit; both are
   cheap now and ugly to retrofit.
