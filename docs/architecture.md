@@ -113,6 +113,22 @@ own durable log (`AGENTS.md` → "Terminal attach / restart post-mortems").
 Extensions may not call Rust directly — no raw `@tauri-apps/*` — so every
 capability crossing this line is a deliberate `ctx` method.
 
+**Three listeners run in the main app, and two of them invert the usual
+direction** — something outside asks Silo to do work, rather than the webview
+asking Rust:
+
+| Listener           | Transport                     | In release? | Gated by                          |
+| ------------------ | ----------------------------- | ----------- | --------------------------------- |
+| Dev automation RPC | loopback HTTP, fixed port     | no          | a Cargo feature (ADR 0012)        |
+| Control API        | unix socket / named pipe      | yes         | OS file permissions (ADR 0049)    |
+| Agent MCP endpoint | loopback HTTP, ephemeral port | yes         | a per-connection token (ADR 0061) |
+
+In all three the request is dispatched **into the webview** and answered back
+through a pending map, so the handler logic sits with the state it needs: the
+Control API's handlers in `apps/desktop/src/control/`, the agent MCP endpoint's
+in `@silo-code/extension-host` (its tools reach agent sessions). None of the
+three is reachable from an extension — extensions have `ctx`.
+
 ## Composition
 
 `apps/desktop/src/builtins.ts` is the composition root: it imports every

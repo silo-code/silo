@@ -4,56 +4,71 @@ Scoped to phase 1, the endpoint. Working artifact — deleted at collapse.
 
 ## Decision record
 
-- [ ] ADR 0061 — an agent-facing loopback MCP endpoint carries a token, and
+- [x] ADR 0061 — an agent-facing loopback MCP endpoint carries a token, and
       why that does not reverse ADR 0049. (0060 is taken by an ADR in flight on
       another branch.)
-- [ ] Update `docs/decisions/README.md` index row.
+- [x] Update `docs/decisions/README.md` index row.
 
 ## Rust — the listener
 
-- [ ] `tiny_http` becomes a normal dependency in
+- [x] `tiny_http` becomes a normal dependency in
       `apps/desktop/src-tauri/Cargo.toml`; correct the "optional, dev-only"
       comment.
-- [ ] `commands/agent_mcp.rs`: bind `127.0.0.1:0` on a detached thread, keep
+- [x] `commands/agent_mcp.rs`: bind `127.0.0.1:0` on a detached thread, keep
       the real port.
-- [ ] Admission: loopback `Host`, `Authorization: Bearer <token>` against the
+- [x] Admission: loopback `Host`, `Authorization: Bearer <token>` against the
       live-token map, `Accept` negotiation that ignores ordering.
-- [ ] Webview round-trip: `agent-mcp://request` / `agent-mcp://reply` through a
+- [x] Webview round-trip: `agent-mcp://request` / `agent-mcp://reply` through a
       pending map keyed by a host-side monotonic id.
-- [ ] `agent_mcp_bind` / `agent_mcp_release` commands; register both.
-- [ ] Lifecycle logging to stderr and `agent-mcp://log`.
-- [ ] Wire into `commands/mod.rs` and `lib.rs` setup.
+- [x] `agent_mcp_bind` / `agent_mcp_release` commands; register both.
+- [x] Lifecycle logging to stderr and `agent-mcp://log`.
+- [x] Wire into `commands/mod.rs` and `lib.rs` setup.
 
 ## TypeScript — the endpoint
 
-- [ ] `mcp-session-binding.ts` — the entry union and `buildMcpServers`.
-- [ ] `agent-tool-registry.ts` — the tool type and the DEV-only `silo_echo`.
-- [ ] `agent-tool-gate.ts` — the pure gate decision.
-- [ ] `mcp-protocol.ts` — `initialize` / `tools/list` / `tools/call` / `-32601`.
-- [ ] `mcp-endpoint.ts` — the Tauri bridge and Output forwarding.
+- [x] `mcp-session-binding.ts` — the entry union and `buildMcpServers`.
+- [x] `agent-tool-registry.ts` — the tool type and the DEV-only `silo_echo`.
+- [x] `agent-tool-gate.ts` — the pure gate decision.
+- [x] `mcp-protocol.ts` — `initialize` / `tools/list` / `tools/call` / `-32601`.
+- [x] `mcp-endpoint.ts` — the Tauri bridge and Output forwarding.
 
 ## TypeScript — wiring
 
-- [ ] `acp-jsonrpc.ts` — `opts.mcpServers` provider, used by all three call
+- [x] `acp-jsonrpc.ts` — `opts.mcpServers` provider, used by all three call
       sites.
-- [ ] `acp-sessions-service.ts` — bind before `initialize`, release on dispose,
+- [x] `acp-sessions-service.ts` — bind before `initialize`, release on dispose,
       pass the provider, host `askToolPermission`.
-- [ ] `agent-catalog.ts` — `AgentAcpLaunch.mcpServers?: "verified"` with the
+- [x] `agent-catalog.ts` — `AgentAcpLaunch.mcpServers?: "verified"` with the
       run-it-recon TSDoc bar.
-- [ ] Seed `claude`, `codex`, `copilot`, `cursor`, `opencode`; update each
-      entry's `contract` and `lastVerified`.
+- [x] Seed `claude`, `codex`, `copilot`, `cursor`, `opencode`, each recording
+      the 2026-12-07 probe in its own `contract`. **`lastVerified` deliberately
+      not bumped**: it means "this entry was last confirmed accurate", and the
+      probe established one fact, not the resume strategy, detectors or install
+      path. Bumping it would over-claim and weaken the audit checkpoint.
 
 ## Tests
 
-- [ ] `mcp-protocol.test.ts`
-- [ ] `mcp-session-binding.test.ts`
-- [ ] `agent-tool-gate.test.ts`
-- [ ] `agent-tool-registry.test.ts`
-- [ ] `agent-catalog.test.ts` — the five verified entries, `pi` unset
-- [ ] `acp-jsonrpc.test.ts` — three call sites, provider called per request,
+- [x] `mcp-protocol.test.ts`
+- [x] `mcp-session-binding.test.ts`
+- [x] `agent-tool-gate.test.ts`
+- [x] `agent-tool-registry.test.ts`
+- [x] `agent-catalog.test.ts` — the five verified entries, `pi` unset
+- [x] `acp-jsonrpc.test.ts` — three call sites, provider called per request,
       absent provider still sends `[]`
-- [ ] Rust `#[cfg(test)]` — `Accept` orderings, token miss, non-loopback `Host`
-- [ ] `cargo test` green
+- [x] Rust `#[cfg(test)]` — `Accept` orderings, token miss, non-loopback `Host`
+- [x] `cargo test` green
+
+## Docs kept in sync (same change, per AGENTS.md)
+
+- [x] `docs/adding-a-coding-agent.md` — the `acpLaunch.mcpServers` recon and
+      its checklist line.
+- [x] `docs/acp-coverage.md` — `mcpServers` is no longer "hardcoded `[]`";
+      `mcpCapabilities` stays unread, now for a measured reason.
+- [x] `docs/domain-language.md` — Agent Tool, Agent MCP Endpoint, Tool Gate.
+- [x] `docs/architecture.md` — the three listeners in the main app, and which
+      ship in a release build.
+- [x] No `@silo-code/sdk` change, so the `silo-docs-sync` workflow does not
+      apply and the roadmap is untouched.
 
 ## Verification
 
