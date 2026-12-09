@@ -105,14 +105,6 @@ export const ECHO_TOOL: AgentTool = {
 };
 
 /**
- * The fence an OpenUI block travels in (RFC 0067). Kept as a literal here
- * rather than imported: the renderer and its parser live in
- * `@silo-code/extensions-silo`, which the host does not and must not depend
- * on. See {@link RENDER_UI_TOOL} on why that makes this tool a pipe.
- */
-const OPENUI_FENCE = "openui-lang";
-
-/**
  * `render_ui_help` — the component palette, pulled rather than pushed.
  *
  * **Why a second tool instead of teaching up front.** The vocabulary is ~4,000
@@ -171,20 +163,18 @@ export const RENDER_UI_HELP_TOOL: AgentTool = {
  * malformed block degrades in the one place that can explain it. The only
  * failure this tool can detect is a missing or empty argument.
  *
- * **How it reaches the screen, and the limit of that.** The returned text is
- * the tool's output, and the transcript renders tool output through
- * `TranscriptMarkdown` whenever it contains a fence — which hands this one to
- * the OpenUI renderer. So the block appears with no new plumbing, but it
- * appears **inside the tool call's Output section**, not inline in the reply
- * the way a fence does. That is enough to prove the MCP route end to end and
- * is not the final shape: a first-class transcript entry needs a push channel
- * from the host into the panel, which does not exist yet.
+ * **How it reaches the screen.** The panel renders the block from this call's
+ * **input**, not from what this function returns — `rawInput.source` is on the
+ * opening `tool_call` frame, so the block appears as the agent asks for it and
+ * never depends on a result round trip. See
+ * `agents-chat-panel/openui/render-ui-call.ts`; the host needs no channel into
+ * the panel at all.
  *
- * **One string serves two readers, and that is the cost.** The same text is
- * what the user sees rendered *and* what goes back into the model's context —
- * so the model reads its own source back, roughly doubling that block's tokens
- * for one turn. Acceptable to prove the path; the push channel above is what
- * actually separates the two audiences.
+ * That is why the result below is a short acknowledgement. Returning the
+ * source fenced made the model read its own block back — paying for it twice —
+ * and rendered nothing regardless: observed live (2026-12-09), a correct call
+ * sat at `status: "pending"` with `content: null` in the journal while the
+ * agent went on to say "the visual summary is above".
  */
 export const RENDER_UI_TOOL: AgentTool = {
   name: "render_ui",
@@ -224,12 +214,14 @@ export const RENDER_UI_TOOL: AgentTool = {
         isError: true,
       };
     }
-    // Already-fenced source would nest a fence inside a fence and render as a
-    // code block instead of a visual — a silent, puzzling failure, so take it.
-    const body = source.startsWith("```")
-      ? source.replace(/^```[^\n]*\n?/, "").replace(/\n?```$/, "")
-      : source;
-    return `\`\`\`${OPENUI_FENCE}\n${body}\n\`\`\``;
+    // The block is drawn from this call's *input*, which the panel already
+    // has — so the result is an acknowledgement, not the source echoed back.
+    // Returning the fence made the model read its own block again, and it
+    // rendered nothing anyway: observed live (2026-12-09), a correct call sat
+    // at `status: "pending"` with `content: null` while the agent said "the
+    // visual summary is above".
+    const lines = source.split("\n").filter((l) => l.trim().length > 0).length;
+    return `Rendered a block of ${lines} statement${lines === 1 ? "" : "s"} in the transcript. Do not repeat it in prose.`;
   },
 };
 

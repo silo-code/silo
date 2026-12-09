@@ -68,6 +68,8 @@ import {
   type MouseEvent,
   type ReactNode,
   type RefObject,
+  lazy,
+  Suspense,
 } from "react";
 import {
   ArrowRight,
@@ -270,6 +272,10 @@ import {
 import { CopyButton } from "./CopyButton";
 import { PromptBubble } from "./PromptBubble";
 import { TranscriptMarkdown } from "./TranscriptMarkdown";
+import { isRenderUiCall, renderUiSource } from "./openui/render-ui-call";
+/** Same lazy boundary `TranscriptMarkdown` uses — the OpenUI runtime is
+ *  heavy and most transcripts never draw a block. */
+const OpenUiBlock = lazy(() => import("./openui/OpenUiBlock"));
 import {
   ChatLinkSpan,
   ChatLinkVerifyContext,
@@ -935,6 +941,22 @@ function renderTranscriptEntry(
     );
   }
   if (entry.type === "tool") {
+    // A `render_ui` call is a rich block, not a tool row (RFC 0067/0070).
+    // Rendered from the call's **input**, which lands on the opening frame —
+    // so the block appears as the agent asks for it, and does not depend on a
+    // result that may never arrive (see `openui/render-ui-call.ts`).
+    const renderUi = isRenderUiCall(entry.title)
+      ? renderUiSource(entry.rawInput)
+      : undefined;
+    if (renderUi !== undefined) {
+      return (
+        <div key={entry.key} className="acp-chat__message" data-role="agent">
+          <Suspense fallback={null}>
+            <OpenUiBlock source={renderUi} />
+          </Suspense>
+        </div>
+      );
+    }
     const diffs = entry.diffs ?? [];
     const hideInput = diffs.length > 0 && toolInputIsDiffOnly(entry.rawInput);
     const inputText = hideInput ? undefined : formatToolInput(entry.rawInput);

@@ -98,7 +98,7 @@ describe("ECHO_TOOL", () => {
 });
 
 describe("RENDER_UI_TOOL (RFC 0067)", () => {
-  /** The text the transcript and the model both receive. */
+  /** The text the model receives. */
   function text(args: Record<string, unknown>): string {
     const r = RENDER_UI_TOOL.run(args);
     return typeof r === "string" ? r : r.text;
@@ -111,29 +111,27 @@ describe("RENDER_UI_TOOL (RFC 0067)", () => {
     });
   });
 
-  // The whole mechanism: tool output reaches the renderer only because the
-  // transcript sends output containing a fence through TranscriptMarkdown
-  // (`toolOutputIsMarkdown` is `text.includes("\`\`\`")`), which hands an
-  // `openui-lang` fence to OpenUiBlock. Lose the fence and the block silently
-  // renders as plain text.
-  it("wraps the source in an openui-lang fence", () => {
-    expect(text({ source: 'root = Heading("Build")' })).toBe(
-      '```openui-lang\nroot = Heading("Build")\n```',
+  // The panel draws the block from this call's INPUT, so the result is an
+  // acknowledgement. Returning the source fenced made the model read its own
+  // block back, and rendered nothing anyway — a correct call was observed
+  // sitting at status "pending" with null content while the agent said the
+  // summary was already above.
+  it("acknowledges rather than echoing the source back", () => {
+    const out = text({ source: 'root = Heading("Build")' });
+    expect(out).not.toContain("Heading");
+    expect(out).not.toContain("```");
+    expect(out).toMatch(/Rendered/);
+  });
+
+  it("counts statements, so the model can tell its call landed", () => {
+    expect(text({ source: 'root = Stack([a])\na = Text("x")' })).toContain(
+      "2 statements",
     );
+    expect(text({ source: 'root = Text("x")' })).toContain("1 statement");
   });
 
-  it("emits a fence, which is what makes the transcript render it", () => {
-    expect(text({ source: 'root = Text("hi")' })).toContain("```");
-  });
-
-  // The agent has been taught the *fence* form by the primer, so it will
-  // sometimes paste a whole fenced block in. Nesting that inside another fence
-  // renders a code block instead of a visual — puzzling and silent.
-  it.each([
-    ["a tagged fence", '```openui-lang\nroot = Text("hi")\n```'],
-    ["an untagged fence", '```\nroot = Text("hi")\n```'],
-  ])("unwraps source the model already fenced — %s", (_case, source) => {
-    expect(text({ source })).toBe('```openui-lang\nroot = Text("hi")\n```');
+  it("tells the model not to restate the block in prose", () => {
+    expect(text({ source: 'root = Text("x")' })).toMatch(/not repeat/i);
   });
 
   // The model is not a schema validator, and a failure must come back as a
@@ -149,8 +147,6 @@ describe("RENDER_UI_TOOL (RFC 0067)", () => {
     const result = RENDER_UI_TOOL.run(args);
     expect(result).toMatchObject({ isError: true });
     expect(text(args)).toMatch(/source/);
-    // Nothing half-rendered: no fence, so the transcript shows the sentence.
-    expect(text(args)).not.toContain("```");
   });
 
   it("returns a bare string on success, so success is never isError", () => {
@@ -160,8 +156,7 @@ describe("RENDER_UI_TOOL (RFC 0067)", () => {
   });
 
   // Cursor cancels a tools/call at a hard 60s that progress notifications do
-  // not reset, and the agent then calls again. This tool is a pipe; it has no
-  // reason to await anything.
+  // not reset, and the agent then calls again. This tool does no work.
   it("returns synchronously", () => {
     expect(
       RENDER_UI_TOOL.run({ source: 'root = Text("a")' }),
@@ -175,12 +170,12 @@ describe("RENDER_UI_TOOL (RFC 0067)", () => {
     expect(RENDER_UI_TOOL).not.toHaveProperty("permissionTitle");
   });
 
-  // The host cannot parse OpenUI Lang — the parser and library are in
-  // @silo-code/extensions-silo, which the host must not import. Garbage goes
-  // through and OpenUiBlock explains it, which is the one place that can.
-  it("passes opaque source through without validating it", () => {
-    expect(text({ source: "not openui at all" })).toContain(
-      "not openui at all",
+  it("accepts opaque source without validating it", () => {
+    // The host cannot parse OpenUI Lang — the parser and library are in
+    // @silo-code/extensions-silo, which the host must not import. Garbage is
+    // accepted here and explained by OpenUiBlock, the one place that can.
+    expect(typeof RENDER_UI_TOOL.run({ source: "not openui at all" })).toBe(
+      "string",
     );
   });
 });
