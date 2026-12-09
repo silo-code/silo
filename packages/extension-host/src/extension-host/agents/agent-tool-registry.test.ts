@@ -130,6 +130,20 @@ describe("RENDER_UI_TOOL (RFC 0067)", () => {
     expect(text({ source: 'root = Text("x")' })).toContain("1 statement");
   });
 
+  // Cursor nearly declined a tool it could see, reasoning that it might be
+  // drawing into its own UI rather than Silo's and that ASCII was "guaranteed
+  // to display"; two of three agents that round fell back to ASCII or to
+  // writing an HTML file. The tool's presence IS the proof of the host.
+  it("tells the agent it is running inside Silo", () => {
+    expect(RENDER_UI_TOOL.description).toMatch(/running inside Silo/i);
+    expect(RENDER_UI_HELP_TOOL.description).toMatch(/running inside Silo/i);
+  });
+
+  it("names the fallbacks it is replacing, so they are not reached for", () => {
+    expect(RENDER_UI_TOOL.description).toMatch(/ASCII/i);
+    expect(RENDER_UI_TOOL.description).toMatch(/HTML file/i);
+  });
+
   it("tells the model not to restate the block in prose", () => {
     expect(text({ source: 'root = Text("x")' })).toMatch(/not repeat/i);
   });
@@ -208,7 +222,14 @@ describe("RENDER_UI_HELP_TOOL (RFC 0067)", () => {
   // generated with the "tool" transport for exactly that reason.
   it("directs the agent to render_ui rather than to a fence", () => {
     expect(palette).toContain("render_ui");
-    expect(palette).toContain("do not paste it");
+    expect(palette).toMatch(/do not paste it/i);
+  });
+
+  // Same reason as the tool descriptions: an agent that doubts the host
+  // reaches for a fallback it believes is safer.
+  it("asserts the host, so the agent does not hedge", () => {
+    expect(palette).toMatch(/running inside Silo/i);
+    expect(palette).toMatch(/ASCII/i);
   });
 
   it("returns synchronously and is never an error", () => {

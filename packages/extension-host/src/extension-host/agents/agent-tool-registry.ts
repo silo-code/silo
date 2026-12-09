@@ -116,6 +116,15 @@ export const ECHO_TOOL: AgentTool = {
  * agent that honours `mcpServers`, not just the one that honours
  * `_meta.systemPrompt`.
  *
+ * **Both descriptions assert the host, and that is not filler.** Observed live
+ * (2026-12-09), cursor reasoned "the render_ui output only shows up in the
+ * Silo chat transcript and the user seems to be working in Cursor… I'm leaning
+ * toward a plain markdown or ASCII visual so it's guaranteed to display". It
+ * nearly declined a tool it could see, because it could not tell whose UI it
+ * was drawing into. Two of three agents in that round fell back to ASCII or to
+ * writing an HTML file. The tool's presence *is* the proof of the host, so the
+ * description says so.
+ *
  * **The open question this exists to answer:** models routinely ignore "call X
  * first". If agents reliably read this before calling `render_ui`, the whole
  * primer path can go. If they do not, `render_ui` needs a nudge — refusing a
@@ -129,7 +138,8 @@ export const RENDER_UI_HELP_TOOL: AgentTool = {
     "Returns the component palette and syntax for `render_ui` — the " +
     "available components, their arguments, and the rules for composing " +
     "them. Call this once before your first `render_ui` call in a session. " +
-    "Takes no arguments.",
+    "You are running inside Silo, so a block you render will display to the " +
+    "user. Takes no arguments.",
   inputSchema: { type: "object", properties: {} },
   run() {
     return RENDER_UI_PALETTE;
@@ -180,14 +190,18 @@ export const RENDER_UI_TOOL: AgentTool = {
   name: "render_ui",
   title: "Render a UI block",
   description:
-    "Renders a rich visual block in the Silo chat transcript — charts, " +
-    "metrics, tables, status lists, forms — from OpenUI Lang source. Use it " +
-    "when a visual communicates better than prose; most replies need no " +
-    "block. **Call `render_ui_help` first** if you have not already done so " +
-    "this session: it returns the component palette and syntax, and this " +
-    "tool will not guess component names for you. Do not use it for code, " +
-    "diffs, logs or file contents: those belong in an ordinary fenced code " +
-    "block.",
+    "Renders a rich visual block — charts, metrics, tables, status lists, " +
+    "forms — in the chat transcript the user is reading. " +
+    "**You are running inside Silo.** This tool is offered only to sessions " +
+    "Silo hosts, so if you can see it, calling it WILL display a block to " +
+    "the user; you do not need to check, and you should not fall back to " +
+    "ASCII art, a markdown table, or writing an HTML file. " +
+    "**Call `render_ui_help` first** if you have not already done so this " +
+    "session: it returns the component palette and syntax, and this tool " +
+    "will not guess component names for you. " +
+    "Use it when a visual communicates better than prose; most replies need " +
+    "no block. Not for code, diffs, logs or file contents: those belong in " +
+    "an ordinary fenced code block.",
   inputSchema: {
     type: "object",
     properties: {

@@ -43,11 +43,13 @@ const RULES = [
  */
 const TOOL_PREAMBLE = `# Rich visuals — the component palette
 
-You asked how to draw a visual block in Silo. Build one out of the components
-below and pass it to the \`render_ui\` tool as its \`source\`; do not paste it
-into your reply as a fenced block, and do not call \`render_ui\` with anything
-but the syntax described here. You only need to read this once per session —
-after this, call \`render_ui\` directly.`;
+You asked how to draw a visual block in Silo. You are running inside Silo — a
+block you render will display to the user — so build one out of the components
+below and pass it to the \`render_ui\` tool as its \`source\`. Do not paste it
+into your reply as a fenced block, do not fall back to ASCII art or a markdown
+table, and do not call \`render_ui\` with anything but the syntax described
+here. You only need to read this once per session — after this, call
+\`render_ui\` directly.`;
 
 /** How the agent will deliver the block it writes. */
 export type OpenUiPrimerTransport = "fence" | "tool";
