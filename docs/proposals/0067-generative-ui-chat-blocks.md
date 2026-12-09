@@ -401,6 +401,49 @@ The portable long-term answer remains the MCP tool described under
 Alternatives: a tool definition is not conversation content either, and it
 works for any agent that speaks MCP.
 
+## Resolved: the tool channel, verified end to end (2026-12-09)
+
+The channel problem above is solved, and not by fixing the primer — by
+**deleting the need for one**. The palette now arrives as a _tool result_:
+`render_ui_help` returns it, `render_ui` draws the block. Nothing is prepended
+to the user's message, so nothing is recorded as something the user said, and
+no `_meta.systemPrompt` support is required — which matters because that is
+verified on **claude alone**, while a tool reaches every agent honouring
+`mcpServers` (five of six in the catalog). This rides RFC 0070's endpoint.
+
+**Verified live, with the primer setting off** (so a fence was impossible):
+an agent called `render_ui_help`, then `render_ui`, and the block rendered
+inline in the transcript in ~20s. An unprimed model wrote correct OpenUI Lang
+from the help tool alone — the vocabulary does not need to be pushed.
+
+Three findings worth keeping, each of which cost a debugging round:
+
+- **Render from the call's input, never its result.** A correct `render_ui`
+  call was observed at `status: "pending"` with `content: null` while the agent
+  said "the visual summary is above". `rawInput.source` arrives on the opening
+  frame, so the block draws as the agent asks for it and depends on no round
+  trip. The tool's result is then just an acknowledgement, which also stops the
+  model reading its own source back.
+- **Vendors disagree about where arguments live.** Most put them at the top of
+  `rawInput`; cursor wraps them (`{providerIdentifier, toolName, args}`). And
+  an update carrying an empty `rawInput` must mean "unchanged" — opencode opens
+  a call with `{}` and fills it in later, which was silently blanking the
+  source.
+- **Selection is the open problem, not plumbing.** Agents reach for whatever
+  looks purpose-built. With a diagramming MCP installed, one decided before
+  considering anything else — "let me render them as a diagram with Chalk" —
+  then spent 2m59s fighting a layout and left an image in the repo root.
+  Another drew ASCII art; another wrote an HTML file. A third nearly declined
+  a tool it could see, unsure whether it was drawing into Silo's UI or
+  Cursor's. The descriptions now lead with the one fact a model can act on —
+  this draws _in the conversation_, with nothing to open — and assert the host
+  outright. How far that goes is unmeasured.
+
+**The primer path is now redundant** and the `richUiBlocks` setting with it.
+Both are still in the tree, deliberately: deleting them before the tool route
+has run for a while would leave no fallback. That removal is the next change,
+not this one.
+
 ## Open questions
 
 - Should `@ToAssistant` send immediately rather than prefill the composer?

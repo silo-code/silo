@@ -139,9 +139,27 @@ describe("RENDER_UI_TOOL (RFC 0067)", () => {
     expect(RENDER_UI_HELP_TOOL.description).toMatch(/running inside Silo/i);
   });
 
-  it("names the fallbacks it is replacing, so they are not reached for", () => {
-    expect(RENDER_UI_TOOL.description).toMatch(/ASCII/i);
-    expect(RENDER_UI_TOOL.description).toMatch(/HTML file/i);
+  // A Silo tool competes for selection against the user's own MCP servers.
+  // With a diagramming MCP installed, an agent chose it before considering
+  // anything else and spent 2m59s on a layout it had to fix twice. The one
+  // fact it can act on is that this draws in the conversation, so that leads.
+  it("names every alternative it should be preferred over", () => {
+    for (const rival of [
+      /ASCII/i,
+      /markdown table/i,
+      /HTML/i,
+      /image file/i,
+      /diagram/i,
+    ])
+      expect(RENDER_UI_TOOL.description).toMatch(rival);
+  });
+
+  it("leads with the differentiator rather than burying it", () => {
+    // "inline in the conversation" has to land before the host assertion:
+    // it is the part that decides the tool against a rival.
+    const d = RENDER_UI_TOOL.description;
+    expect(d.indexOf("conversation")).toBeLessThan(d.indexOf("inside Silo"));
+    expect(d).toMatch(/nothing for the user to open|no file to write/i);
   });
 
   it("tells the model not to restate the block in prose", () => {

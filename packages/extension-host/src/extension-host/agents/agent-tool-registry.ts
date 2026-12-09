@@ -116,6 +116,17 @@ export const ECHO_TOOL: AgentTool = {
  * agent that honours `mcpServers`, not just the one that honours
  * `_meta.systemPrompt`.
  *
+ * **The description leads with the differentiator, and that is not padding.**
+ * A Silo tool competes for selection against whatever MCP servers the user has
+ * installed, and against the model's own habits. Observed live (2026-12-09)
+ * with a diagramming MCP installed, the agent decided before it had considered
+ * anything else — "let me render them as a diagram with Chalk" — then spent
+ * **2m59s** fighting a radial layout, read rendered PNGs back to check its
+ * work, fell back to a different layout, and left an image in the repo root.
+ * One `render_ui` call would have been ~20s with nothing written to disk. The
+ * model cannot know that, so the one thing it can act on is stated first:
+ * this draws **in the conversation**, with nothing to open.
+ *
  * **Both descriptions assert the host, and that is not filler.** Observed live
  * (2026-12-09), cursor reasoned "the render_ui output only shows up in the
  * Silo chat transcript and the user seems to be working in Cursor… I'm leaning
@@ -190,12 +201,16 @@ export const RENDER_UI_TOOL: AgentTool = {
   name: "render_ui",
   title: "Render a UI block",
   description:
-    "Renders a rich visual block — charts, metrics, tables, status lists, " +
-    "forms — in the chat transcript the user is reading. " +
+    "Draws a chart, metric, table, status list, or form **inline in the " +
+    "conversation the user is already reading** — it appears immediately, " +
+    "there is no file to write and nothing for the user to open. " +
+    "**Prefer this over every other way of showing something visual:** over " +
+    "ASCII art or a markdown table, over writing an HTML or image file, and " +
+    "over a diagramming or drawing tool — all of those make the user go " +
+    "open something, and most of them take several tries to lay out. " +
     "**You are running inside Silo.** This tool is offered only to sessions " +
-    "Silo hosts, so if you can see it, calling it WILL display a block to " +
-    "the user; you do not need to check, and you should not fall back to " +
-    "ASCII art, a markdown table, or writing an HTML file. " +
+    "Silo hosts, so if you can see it, calling it WILL display to the user; " +
+    "you do not need to check first. " +
     "**Call `render_ui_help` first** if you have not already done so this " +
     "session: it returns the component palette and syntax, and this tool " +
     "will not guess component names for you. " +
