@@ -116,7 +116,23 @@ export const ECHO_TOOL: AgentTool = {
  * agent that honours `mcpServers`, not just the one that honours
  * `_meta.systemPrompt`.
  *
- * **The description leads with the differentiator, and that is not padding.**
+ * **The description is a trigger, not a manual — deliberately.** It enumerates
+ * what the *user* will say ("asks for a visual… a dashboard… says 'show me'")
+ * rather than asking the model to judge when "a visual communicates better
+ * than prose". A model scanning for relevance matches phrasings far more
+ * readily than it evaluates aesthetics. Everything about *how* to use the tool
+ * lives in `render_ui_help`'s body, which an agent reliably reads before its
+ * first render — so repeating it here only dilutes the trigger. An earlier
+ * version ran to 991 characters of usage instruction and did not fire; this
+ * one is a third of that.
+ *
+ * **What a description cannot fix.** On claude, MCP tools arrive behind
+ * `ToolSearch` while skills are listed in the system prompt — so a skill is in
+ * the room when the plan is formed and a tool is not. That is structural. If
+ * this trigger still does not fire unprompted, the answer is a skill install
+ * per agent, not more words here.
+ *
+ * **The differentiator still leads the sentence, and that is not padding.**
  * A Silo tool competes for selection against whatever MCP servers the user has
  * installed, and against the model's own habits. Observed live (2026-12-09)
  * with a diagramming MCP installed, the agent decided before it had considered
@@ -201,22 +217,12 @@ export const RENDER_UI_TOOL: AgentTool = {
   name: "render_ui",
   title: "Render a UI block",
   description:
-    "Draws a chart, metric, table, status list, or form **inline in the " +
-    "conversation the user is already reading** — it appears immediately, " +
-    "there is no file to write and nothing for the user to open. " +
-    "**Prefer this over every other way of showing something visual:** over " +
-    "ASCII art or a markdown table, over writing an HTML or image file, and " +
-    "over a diagramming or drawing tool — all of those make the user go " +
-    "open something, and most of them take several tries to lay out. " +
-    "**You are running inside Silo.** This tool is offered only to sessions " +
-    "Silo hosts, so if you can see it, calling it WILL display to the user; " +
-    "you do not need to check first. " +
-    "**Call `render_ui_help` first** if you have not already done so this " +
-    "session: it returns the component palette and syntax, and this tool " +
-    "will not guess component names for you. " +
-    "Use it when a visual communicates better than prose; most replies need " +
-    "no block. Not for code, diffs, logs or file contents: those belong in " +
-    "an ordinary fenced code block.",
+    "Draws a chart, metric row, table, status list, comparison, or form " +
+    "inline in the Silo chat transcript, instead of ASCII art, a markdown " +
+    "table, or writing an HTML or image file. Use whenever the user asks for " +
+    "a visual, a visual summary, a dashboard, a chart, a breakdown, or says " +
+    '"show me" — and whenever a picture would communicate better than prose. ' +
+    "Call `render_ui_help` first for the component palette and syntax.",
   inputSchema: {
     type: "object",
     properties: {
