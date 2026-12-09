@@ -62,6 +62,16 @@ primitive. Two findings separated them:
    send. That question moves to 2b, where a spawned thread genuinely does prompt
    a model unattended.
 
+**`handoff` inherits the discovery problem, and must extend the pointer
+(2026-12-09).** On claude an MCP tool sits behind `ToolSearch` and is not
+found unless something tells the model to look — see "A tool nobody can find is
+a tool nobody uses". `render_ui` is reachable today only because a one-line
+system-prompt pointer names it. Shipping `handoff` without extending that
+pointer ships a tool claude will not call, and the failure is silent: the tool
+lists, describes and calls correctly, so nothing looks broken. The task is to
+turn the pointer from a `render_ui` sentence into one standing line about
+Silo's tool surface, and add `handoff` to it in the same change.
+
 §1 and §6 carry the corrections in place; this package does not restate them.
 
 ## Status — phase 1 shipped
@@ -141,6 +151,54 @@ The host ↔ extension boundary did not move: no `ctx` capability, no
   channel at bind time.
 - **`tiny_http` is now a normal dependency** rather than one the dev-only
   `automation` feature pulls in, so it is in the shipped binary.
+
+## A tool nobody can find is a tool nobody uses (2026-12-09)
+
+Phase 1 proved an agent _can_ call a Silo tool. It did not prove an agent
+_will_, and on claude it does not. This section is the record of why, because
+every tool this proposal goes on to add — `handoff`, `spawn_thread`, `open` —
+inherits the problem the moment it ships.
+
+**The finding.** On claude, MCP tools arrive behind **`ToolSearch`**: they are
+not in the default tool list, so the model must go looking. With nothing
+prompting it to look, it never finds the tool. Measured as a controlled
+comparison with `render_ui` ([RFC 0067](../0067-generative-ui-chat-blocks.md)) —
+the same model (Opus), the same prompt and the same tool description given to
+cursor, codex and claude. The first two rendered a block; claude drew ASCII art
+instead. Asked afterwards what Silo tools it had, claude listed all three
+correctly and said _"this is the one I should have used."_ It could see the
+tool, understood the description, agreed with the choice, and still did not
+make it.
+
+**What did not fix it.** Rewriting the description twice: once longer and more
+emphatic (991 characters, naming every rival route and asserting the host), and
+once shorter and trigger-shaped (416 characters, enumerating the phrasings a
+user actually types). Neither moved claude. Wording is not the lever — the two
+agents that already worked were working on the old copy the whole time.
+
+**What did fix it.** A one-line pointer in the **system prompt**, delivered
+through `_meta.systemPrompt.append`
+([ADR 0060](../../decisions/0060-teaching-an-agent-through-its-system-prompt.md)).
+About 30 tokens naming the tools and the phrasings that should trigger them.
+A hand-installed Claude Code _skill_ fixed it too, which is what first located
+the mechanism — but the skill means writing files into the user's agent config
+and a per-agent install strategy, where the system prompt is a channel Silo
+already has.
+
+**The design consequence, which is the point of writing this down.** The
+pointer must **not** stay `render_ui`-specific. As tools are added it becomes
+one short standing line about Silo's tool surface, extended per tool — cheap to
+shape that way now, and genuinely annoying once four tools and three call sites
+each mention themselves. A future phase that adds `handoff` and cannot work out
+why nobody calls it is this section, unread.
+
+**Scope, and the honest limits.** The pointer reaches exactly the agents whose
+catalog entry records `acpLaunch.systemPromptAppend` — **claude alone**,
+probe-established. cursor, codex and opencode already call Silo tools from the
+tool description and need nothing. copilot and pi are untested. So this is not
+a general "advertise the tools" mechanism; it is a per-agent correction for one
+agent's tool-discovery model, and it should stay that shape until another agent
+is measured to need one.
 
 ## Motivation
 
