@@ -213,7 +213,7 @@ check, and the narrowing of ADR 0049 — stands unchanged.
 - [ADR 0004](./0004-sdk-types-first.md) /
   [ADR 0013](./0013-trust-tiers-two-barrel-sdk.md) — the public surface this
   deliberately does not widen.
-- [RFC 0070](../proposals/0070-silo-owned-agent-tools.md) — the design this
+- [RFC 0070](../proposals/0070-silo-owned-agent-tools/proposal.md) — the design this
   decision was taken inside, and its phasing. The live probe behind every
   finding cited above is recorded in the repo's ACP MCP recon notes
   (2026-12-07).

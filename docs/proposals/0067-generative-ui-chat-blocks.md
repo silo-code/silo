@@ -1,5 +1,5 @@
 ---
-status: draft
+status: implemented
 created: 2026-12-03
 ---
 
@@ -377,7 +377,7 @@ user message. That is the right channel.
 Probed live against the pinned 0.75.1 on 2026-12-04: a `session/new`
 carrying `_meta.systemPrompt.append` with an instruction produced the
 instructed answer on the next `session/prompt`. Shipped as
-[ADR 0060](decisions/0060-teaching-an-agent-through-its-system-prompt.md),
+[ADR 0060](../decisions/0060-teaching-an-agent-through-its-system-prompt.md),
 which generalizes the rule — durable instructions go to the system prompt,
 never to a turn — beyond this feature.
 
@@ -493,4 +493,29 @@ What remains of the old route, and why:
 
 ## Decision
 
-Not yet — `draft`. The POC ships behind a default-off setting.
+**Accepted and shipped (2026-12-09).** Rich UI blocks are on for every Chat
+session — there is no setting, because there is nothing left to opt into: the
+agent is handed two MCP tools and uses them or does not, and a session that
+never draws a block pays nothing for the ability.
+
+What changed between the POC and this, and why each mattered:
+
+- **The transport is a tool, not a fence.** `render_ui` takes the source;
+  `render_ui_help` returns the palette. The fence still renders as a fallback,
+  but nothing teaches it any more.
+- **The palette is pulled, not pushed.** ~4,000 tokens fetched once by an agent
+  that has already decided to draw, instead of pushed into every session that
+  might. This is what let the setting go away.
+- **Nothing is added to the user's turn.** The complaint in "The primer is in
+  the wrong channel" is resolved by removing the need for a primer rather than
+  by moving it. A ~30-token pointer rides the _system_ prompt via ADR 0060,
+  and only to the one agent that needs it.
+- **The block renders from the call's input.** Not from the tool's result,
+  which was observed never arriving.
+
+**What is not settled, and is deliberately not claimed here:** whether an agent
+reaches for `render_ui` unprompted is uneven and depends on the agent's own
+tool-discovery model, not on anything Silo controls — see "A tool nobody can
+find is a tool nobody uses" in
+[RFC 0070](./0070-silo-owned-agent-tools/proposal.md). It works reliably when
+asked. That is why `apps/docs` carries no user-facing promise about it yet.
