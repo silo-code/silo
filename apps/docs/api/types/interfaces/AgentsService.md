@@ -1,6 +1,6 @@
 # Interface: AgentsService
 
-Defined in: [packages/sdk/src/agents-service.ts:2161](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2161)
+Defined in: [packages/sdk/src/agents-service.ts:2193](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2193)
 
 **`Beta`**
 
@@ -31,7 +31,7 @@ ctx.subscriptions.push(sub);
 catalog(): readonly CatalogAgentSummary[];
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:2344](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2344)
+Defined in: [packages/sdk/src/agents-service.ts:2376](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2376)
 
 Every coding agent Silo knows about, as read-only
 [CatalogAgentSummary](CatalogAgentSummary.md) records. Detection stays sealed (ADR 0028) —
@@ -53,7 +53,7 @@ readonly [`CatalogAgentSummary`](CatalogAgentSummary.md)[]
 readonly profiles: AgentProfilesService;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:2353](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2353)
+Defined in: [packages/sdk/src/agents-service.ts:2385](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2385)
 
 **`Beta`**
 
@@ -68,7 +68,7 @@ an opening prompt. See [AgentProfilesService](AgentProfilesService.md).
 readonly sessions: AgentSessionsService;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:2364](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2364)
+Defined in: [packages/sdk/src/agents-service.ts:2396](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2396)
 
 **`Beta`**
 
@@ -85,7 +85,7 @@ every `connect()` throws without it.
 getState(options?): AgentInfo[];
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:2167](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2167)
+Defined in: [packages/sdk/src/agents-service.ts:2199](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2199)
 
 **`Beta`**
 
@@ -113,7 +113,7 @@ instead.
 getByTerminalId(terminalId): AgentInfo | undefined;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:2172](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2172)
+Defined in: [packages/sdk/src/agents-service.ts:2204](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2204)
 
 **`Beta`**
 
@@ -140,7 +140,7 @@ Look up [AgentInfo](AgentInfo.md) for a specific terminal tab by its record id.
 subscribe(listener, options?): Disposable;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:2178](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2178)
+Defined in: [packages/sdk/src/agents-service.ts:2210](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2210)
 
 **`Beta`**
 
@@ -172,7 +172,7 @@ instead. Returns a [Disposable](Disposable.md) that cancels the subscription.
 acknowledge(id): void;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:2209](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2209)
+Defined in: [packages/sdk/src/agents-service.ts:2241](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2241)
 
 **`Beta`**
 
@@ -221,7 +221,7 @@ ctx.subscriptions.push(
 getActive(): string | null;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:2229](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2229)
+Defined in: [packages/sdk/src/agents-service.ts:2261](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2261)
 
 **`Beta`**
 
@@ -256,7 +256,7 @@ const rows = ctx.agents.getState().filter((a) => a.id !== watching);
 subscribeActive(listener): Disposable;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:2235](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2235)
+Defined in: [packages/sdk/src/agents-service.ts:2267](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2267)
 
 **`Beta`**
 
@@ -282,7 +282,7 @@ new value (or `null`) whenever the active surface moves. Returns a
 bindActivity(binder): Disposable;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:2268](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2268)
+Defined in: [packages/sdk/src/agents-service.ts:2300](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2300)
 
 **`Beta`**
 
@@ -336,7 +336,7 @@ ctx.subscriptions.push(
 bindIcon(binder): Disposable;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:2279](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2279)
+Defined in: [packages/sdk/src/agents-service.ts:2311](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2311)
 
 **`Beta`**
 
@@ -367,7 +367,7 @@ the host reserves tab space for an icon that never appears.
 invalidateAdornments(): void;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:2286](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2286)
+Defined in: [packages/sdk/src/agents-service.ts:2318](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2318)
 
 **`Beta`**
 
@@ -388,7 +388,7 @@ active theme — since the host cannot know about those.
 close(id): void;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:2297](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2297)
+Defined in: [packages/sdk/src/agents-service.ts:2329](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2329)
 
 **`Beta`**
 
@@ -419,7 +419,7 @@ Silo will not kill a connection whose UI it cannot account for.
 reveal(id): void;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:2311](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2311)
+Defined in: [packages/sdk/src/agents-service.ts:2343](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2343)
 
 **`Beta`**
 
@@ -453,7 +453,7 @@ A no-op for an unknown id, or when the session's backing surface is gone
 resume(id): void;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:2331](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2331)
+Defined in: [packages/sdk/src/agents-service.ts:2363](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2363)
 
 **`Beta`**
 

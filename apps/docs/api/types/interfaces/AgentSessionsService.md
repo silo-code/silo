@@ -1,6 +1,6 @@
 # Interface: AgentSessionsService
 
-Defined in: [packages/sdk/src/agents-service.ts:2086](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2086)
+Defined in: [packages/sdk/src/agents-service.ts:2118](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2118)
 
 **`Beta`**
 
@@ -38,7 +38,7 @@ ctx.subscriptions.push(off, { dispose: () => session.dispose() });
 connect(profileId, options?): Promise<AgentSessionHandle>;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:2106](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2106)
+Defined in: [packages/sdk/src/agents-service.ts:2138](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2138)
 
 **`Beta`**
 
@@ -81,7 +81,7 @@ through to a fresh `session/new` (RFC 0042); see [AgentSessionHandle.resumeOutco
 readJournal(sessionId, options?): Promise<readonly AgentSessionUpdate[]>;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:2132](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2132)
+Defined in: [packages/sdk/src/agents-service.ts:2164](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2164)
 
 **`Beta`**
 

@@ -273,7 +273,10 @@ export type AgentPromptDelivery =
  * stdio), never a `--help` scan — `grok`'s `--help` mentions ACP as an *output
  * format* and would be a false positive.
  */
-export type AgentAcpLaunch = {
+export type AgentAcpLaunch = (
+  | { kind: "builtin"; args: string[] }
+  | { kind: "adapter"; package: string; version: string }
+) & {
   /**
    * Environment this agent needs to behave the same under ACP as it does in
    * its own TUI, merged *under* the profile's own `env` so a user can always
@@ -287,10 +290,20 @@ export type AgentAcpLaunch = {
    * agent's advertised tools, never infer it from docs.
    */
   env?: Readonly<Record<string, string>>;
-} & (
-  | { kind: "builtin"; args: string[] }
-  | { kind: "adapter"; package: string; version: string }
-);
+  /**
+   * This agent honours `_meta.systemPrompt` on `session/new` — the vendor
+   * channel for appending to its own system prompt (see
+   * `AcpNewSessionOptions.systemPromptAppend`).
+   *
+   * Opt-in per entry, and probe-established like every other field here: an
+   * agent that does not understand the key ignores it *silently*, so a
+   * hopeful send is indistinguishable from a working one. A caller that needs
+   * the text to actually land has to know, which is what this flag is for —
+   * Silo's rich UI blocks fall back to prepending the text to the user's
+   * first prompt when it is absent (RFC 0067).
+   */
+  systemPromptAppend?: boolean;
+};
 
 /**
  * Host behavior for an agent's terminal/session handling that is not resume,

@@ -29,7 +29,9 @@ import {
   Children,
   cloneElement,
   isValidElement,
+  lazy,
   memo,
+  Suspense,
   useState,
   type ComponentPropsWithoutRef,
   type ReactNode,
@@ -42,6 +44,11 @@ import { codeBlockFacts } from "./code-block";
 import { CopyButton } from "./CopyButton";
 import { kindFromHref } from "./link-match";
 import { LinkifiedText } from "./LinkifiedText";
+import { isOpenUiFence } from "./openui/fence";
+
+// Lazy so the OpenUI runtime stays off the startup bundle: most sessions never
+// see a rich block, and the first one that does pays the import once (RFC 0067).
+const OpenUiBlock = lazy(() => import("./openui/OpenUiBlock"));
 
 function linkifyNodes(children: ReactNode): ReactNode {
   return Children.map(children, (child) => {
@@ -74,6 +81,17 @@ function CodeBlock({
 }: ComponentPropsWithoutRef<"pre"> & { node?: unknown }) {
   const { language, text, wrapped: initiallyWrapped } = codeBlockFacts(node);
   const [wrapped, setWrapped] = useState(initiallyWrapped);
+
+  // A fence tagged as OpenUI Lang is a rich block, not code (RFC 0067). The
+  // raw `<pre>` stands in while the renderer loads, so a streaming block is
+  // never blank.
+  if (isOpenUiFence(language)) {
+    return (
+      <Suspense fallback={<pre {...rest}>{children}</pre>}>
+        <OpenUiBlock source={text} />
+      </Suspense>
+    );
+  }
 
   const wrapLabel = wrapped ? "Don't wrap lines" : "Wrap lines";
   return (

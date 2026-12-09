@@ -11,6 +11,8 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@openuidev/lang-core": "^1.2.0",
+    "@openuidev/react-lang": "^1.2.0",
     "@phosphor-icons/react": "^2.1.10",
     "@silo-code/git-api": "workspace:*",
     "@silo-code/sdk": "workspace:*",
@@ -21,7 +23,8 @@
     "rehype-raw": "^7.0.0",
     "rehype-sanitize": "^6.0.0",
     "remark-gfm": "^4.0.1",
-    "yaml": "^2.9.0"
+    "yaml": "^2.9.0",
+    "zod": "^4.4.3"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^6.9.1",

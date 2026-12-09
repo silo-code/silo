@@ -1,6 +1,6 @@
 # Interface: AgentSessionRestore
 
-Defined in: [packages/sdk/src/agents-service.ts:2017](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2017)
+Defined in: [packages/sdk/src/agents-service.ts:2049](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2049)
 
 **`Beta`**
 
@@ -15,7 +15,7 @@ session resurrection (RFC 0042).
 sessionId: string;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:2022](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2022)
+Defined in: [packages/sdk/src/agents-service.ts:2054](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2054)
 
 **`Beta`**
 
@@ -29,7 +29,7 @@ The session id to reconnect — an earlier connection's [AgentSessionHandle.sess
 optional startFresh?: boolean;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:2036](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2036)
+Defined in: [packages/sdk/src/agents-service.ts:2068](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2068)
 
 **`Beta`**
 
@@ -53,7 +53,7 @@ new conversation itself works fine turn after turn (found live,
 optional transcript?: "carry" | "discard";
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:2053](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2053)
+Defined in: [packages/sdk/src/agents-service.ts:2085](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2085)
 
 **`Beta`**
 

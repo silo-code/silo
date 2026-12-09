@@ -96,6 +96,46 @@ export interface AcpPermissionOption {
   kind: string;
 }
 
+/**
+ * Per-session options that ride in `session/new`'s `_meta` rather than its
+ * declared fields. `_meta` is the protocol's passthrough: unknown top-level
+ * keys are stripped by the SDK's zod schemas before an adapter sees them,
+ * while `_meta` survives — the same reason the AIR capability travels there
+ * (see the note above `CLIENT_META`).
+ */
+export interface AcpNewSessionOptions {
+  /**
+   * Text appended to the agent's own system prompt for this session.
+   *
+   * **Vendor extension, and deliberately so.** `claude-agent-acp` reads
+   * `params._meta.systemPrompt` on `session/new` and, for an object, forwards
+   * its preset options — `append` among them — while locking
+   * `type: "preset", preset: "claude_code"` (`acp-agent.js`). Probed live
+   * against the pinned 0.75.1 on 2026-12-04: a `session/new` carrying an
+   * `append` instruction produced the instructed answer on the next
+   * `session/prompt`.
+   *
+   * Why it matters enough to reach for a vendor field: the alternative is
+   * prepending the text to the user's first prompt, which makes it *the
+   * user's words* in every downstream record — the agent's own session file
+   * included (RFC 0067). A system prompt is not conversation content.
+   *
+   * An agent that does not understand `_meta.systemPrompt` ignores it
+   * silently, which is why {@link AgentDefinition} gates it rather than
+   * every caller sending it hopefully.
+   */
+  systemPromptAppend?: string;
+}
+
+/** `session/new`'s `_meta`, or nothing when no option needs one. */
+export function newSessionMeta(
+  opts: AcpNewSessionOptions | undefined,
+): { _meta: Record<string, unknown> } | Record<string, never> {
+  const append = opts?.systemPromptAppend?.trim();
+  if (!append) return {};
+  return { _meta: { systemPrompt: { append } } };
+}
+
 /** One choice inside an {@link AcpConfigOption}. */
 export interface AcpConfigChoice {
   value: string;
@@ -323,7 +363,10 @@ export interface AcpClient {
   /** ACP `session/new`. Rejects with an {@link AcpRpcError} when the agent
    *  needs auth or reports a business failure. `configOptions` is the parsed
    *  (possibly empty) session-control list. */
-  newSession(cwd: string): Promise<{
+  newSession(
+    cwd: string,
+    opts?: AcpNewSessionOptions,
+  ): Promise<{
     sessionId: string;
     configOptions: AcpConfigOption[];
     raw: Record<string, unknown>;
@@ -779,10 +822,11 @@ export function createAcpClient(
       };
     },
 
-    async newSession(cwd) {
+    async newSession(cwd, opts) {
       const result = (await request("session/new", {
         cwd,
         mcpServers: [],
+        ...newSessionMeta(opts),
       })) as Record<string, unknown>;
       const sessionId = result?.sessionId as string | undefined;
       if (!sessionId) {

@@ -137,13 +137,35 @@ How this handle came to be connected (RFC 0042) — see
 
 ***
 
+### systemPromptApplied
+
+```ts
+readonly systemPromptApplied: boolean;
+```
+
+Defined in: [packages/sdk/src/agents-service.ts:1778](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1778)
+
+**`Beta`**
+
+Whether [AgentSessionConnectOptions.systemPromptAppend](AgentSessionConnectOptions.md#systempromptappend) was
+actually delivered to this agent — `false` when none was asked for, when
+the catalog does not record this agent as honouring the channel, or when
+the session was resumed rather than created (a resumed context already
+has whatever its first connection established).
+
+`true` means the text is in the agent's system prompt and must not also
+be sent as conversation; `false` means a consumer that needs it has to
+fall back.
+
+***
+
 ### journal
 
 ```ts
 readonly journal: readonly AgentSessionUpdate[];
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:1780](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1780)
+Defined in: [packages/sdk/src/agents-service.ts:1792](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1792)
 
 **`Beta`**
 
@@ -167,7 +189,7 @@ it, e.g. `journal.reduce(applyUpdate, emptyTranscript)`.
 readonly configOptions: readonly AgentSessionConfigOption[];
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:1831](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1831)
+Defined in: [packages/sdk/src/agents-service.ts:1843](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1843)
 
 **`Beta`**
 
@@ -187,7 +209,7 @@ changes itself both update it in place. Subscribe with
 readonly commands: readonly AgentCommand[];
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:1873](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1873)
+Defined in: [packages/sdk/src/agents-service.ts:1885](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1885)
 
 **`Beta`**
 
@@ -209,7 +231,7 @@ else: `prompt([{ type: "text", text: "/" + command.name }])`.
 readonly promptCapabilities: AgentPromptCapabilities;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:1882](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1882)
+Defined in: [packages/sdk/src/agents-service.ts:1894](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1894)
 
 **`Beta`**
 
@@ -225,7 +247,7 @@ changes, so there is no change event for it.
 prompt(blocks): Promise<AgentPromptResult>;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:1788](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1788)
+Defined in: [packages/sdk/src/agents-service.ts:1800](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1800)
 
 **`Beta`**
 
@@ -253,7 +275,7 @@ readonly [`AgentPromptBlock`](../type-aliases/AgentPromptBlock.md)[]
 cancel(): void;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:1794](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1794)
+Defined in: [packages/sdk/src/agents-service.ts:1806](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1806)
 
 **`Beta`**
 
@@ -273,7 +295,7 @@ Ask the agent to stop the current turn (Agent Client Protocol
 onUpdate(listener): Disposable;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:1804](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1804)
+Defined in: [packages/sdk/src/agents-service.ts:1816](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1816)
 
 **`Beta`**
 
@@ -303,7 +325,7 @@ arrive yet. Returns a [Disposable](Disposable.md).
 onPermission(listener): Disposable;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:1810](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1810)
+Defined in: [packages/sdk/src/agents-service.ts:1822](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1822)
 
 **`Beta`**
 
@@ -329,7 +351,7 @@ with none, Silo answers `cancelled`.
 onElicitation(listener): Disposable;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:1819](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1819)
+Defined in: [packages/sdk/src/agents-service.ts:1831](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1831)
 
 **`Beta`**
 
@@ -358,7 +380,7 @@ registered, answering is your responsibility; with none, Silo answers
 setConfigOption(id, value): Promise<void>;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:1853](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1853)
+Defined in: [packages/sdk/src/agents-service.ts:1865](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1865)
 
 **`Beta`**
 
@@ -404,7 +426,7 @@ resolves.
 onConfigOptionsChanged(listener): Disposable;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:1861](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1861)
+Defined in: [packages/sdk/src/agents-service.ts:1873](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1873)
 
 **`Beta`**
 
@@ -432,7 +454,7 @@ behind). Re-read [configOptions](#configoptions) from the handle. Returns a
 onCommandsChanged(listener): Disposable;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:1876](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1876)
+Defined in: [packages/sdk/src/agents-service.ts:1888](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1888)
 
 **`Beta`**
 
@@ -457,7 +479,7 @@ Fires whenever [commands](#commands) is replaced. Returns a
 listSessions(): Promise<readonly AgentSessionSummary[]>;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:1896](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1896)
+Defined in: [packages/sdk/src/agents-service.ts:1908](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1908)
 
 **`Beta`**
 
@@ -484,7 +506,7 @@ connection to ask.
 dispose(): void;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:1903](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1903)
+Defined in: [packages/sdk/src/agents-service.ts:1915](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1915)
 
 **`Beta`**
 

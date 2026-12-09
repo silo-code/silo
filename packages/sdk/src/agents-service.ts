@@ -1765,6 +1765,18 @@ export interface AgentSessionHandle {
    */
   readonly resumeOutcome: "new" | "resumed" | "journal-only";
   /**
+   * Whether {@link AgentSessionConnectOptions.systemPromptAppend} was
+   * actually delivered to this agent — `false` when none was asked for, when
+   * the catalog does not record this agent as honouring the channel, or when
+   * the session was resumed rather than created (a resumed context already
+   * has whatever its first connection established).
+   *
+   * `true` means the text is in the agent's system prompt and must not also
+   * be sent as conversation; `false` means a consumer that needs it has to
+   * fall back.
+   */
+  readonly systemPromptApplied: boolean;
+  /**
    * Prior turns to paint **before** subscribing to {@link onUpdate} — the
    * **transcript journal** (RFC 0042), read from disk. Empty when
    * {@link resumeOutcome} is `"new"` and nothing preceded this connection;
@@ -1989,6 +2001,26 @@ export interface AgentSessionConnectOptions {
    * AgentSessionHandle.resumeOutcome} for which path was taken.
    */
   resume?: AgentSessionRestore;
+  /**
+   * Text to append to the agent's **own system prompt** for this session,
+   * instead of to the conversation.
+   *
+   * Reach for this when a consumer needs to teach the agent something for the
+   * session's whole life. The alternative — prepending the text to the first
+   * prompt — makes it *the user's words* in every record downstream,
+   * including the agent's own session file, where a memory pipeline or a
+   * summarizer will read it back as something the user said.
+   *
+   * **Best effort, and you must check.** It travels in a vendor `_meta`
+   * field that an agent which does not understand it ignores in silence, so
+   * there is no error to catch. Read
+   * {@link AgentSessionHandle.systemPromptApplied} to find out whether it
+   * landed, and keep a fallback for when it did not.
+   *
+   * Ignored on a resumed session: the agent's context already carries
+   * whatever its first connection established.
+   */
+  systemPromptAppend?: string;
   /**
    * An {@link AbortSignal} that cancels the in-flight handshake. When
    * aborted, `connect()` disposes the spawned agent process and rejects with

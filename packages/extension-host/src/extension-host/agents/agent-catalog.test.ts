@@ -1118,6 +1118,9 @@ describe("acpLaunch (RFC 0038 §5h)", () => {
       kind: "adapter",
       package: "@agentclientprotocol/claude-agent-acp",
       version: "0.75.1",
+      // Probed against this exact version — the flag belongs to the pin, so
+      // a bump re-probes it rather than carrying it forward (RFC 0067).
+      systemPromptAppend: true,
     });
     expect(agentById("codex")?.acpLaunch).toEqual({
       kind: "adapter",
@@ -1182,6 +1185,26 @@ describe("catalogAgentSummaries (RFC 0033 R17)", () => {
     for (const s of summaries) {
       expect(s.displayName).toBeTruthy();
       expect(s.icon?.path).toBeTruthy();
+    }
+  });
+});
+
+describe("systemPromptAppend capability (RFC 0067)", () => {
+  it("is opt-in: only an entry probed against the channel declares it", () => {
+    const declaring = AGENT_CATALOG.filter(
+      (a) => a.acpLaunch?.systemPromptAppend === true,
+    ).map((a) => a.id);
+    // Claude's adapter was probed live (2026-12-04) and is the only entry
+    // that has been. Adding another means running the probe, not copying
+    // the flag — an agent that ignores `_meta.systemPrompt` does so
+    // silently, so a wrong flag reads as "delivered" to every caller.
+    expect(declaring).toEqual(["claude"]);
+  });
+
+  it("leaves every other ACP-capable agent on the conversational fallback", () => {
+    for (const agent of AGENT_CATALOG) {
+      if (agent.id === "claude") continue;
+      expect(agent.acpLaunch?.systemPromptAppend).toBeUndefined();
     }
   });
 });
