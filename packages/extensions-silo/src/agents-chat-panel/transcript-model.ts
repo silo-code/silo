@@ -438,6 +438,16 @@ export function toolOutputIsMarkdown(text: string): boolean {
  * agent that sent `rawInput` but with nothing in it) show nothing, the same
  * "absent means nothing to say" rule the rest of this file follows.
  */
+/** Whether an update's `rawInput` actually carries arguments. `undefined` and
+ *  `{}` both mean "this frame says nothing about the input". */
+function hasRawInput(rawInput: unknown): boolean {
+  if (rawInput === undefined || rawInput === null) return false;
+  if (typeof rawInput === "object" && Object.keys(rawInput).length === 0) {
+    return false;
+  }
+  return true;
+}
+
 export function formatToolInput(rawInput: unknown): string | undefined {
   if (rawInput === undefined || rawInput === null) return undefined;
   if (typeof rawInput === "string") return nonEmpty(rawInput);
@@ -791,7 +801,12 @@ export function applyUpdate(
         diffs: diffs.length > 0 ? diffs : prev.diffs,
         // Same tolerance: an update rarely repeats the original input, so
         // `undefined` here means "unchanged", not "now empty".
-        rawInput: call.rawInput !== undefined ? call.rawInput : prev.rawInput,
+        // An update that carries an *empty* rawInput means "unchanged", not
+        // "now none": opencode opens a call with `{}` and fills the arguments
+        // in on a later frame, and some vendors send `{}` again on the frame
+        // that completes it. Letting that overwrite would blank an input the
+        // row — and a `render_ui` block — is drawn from.
+        rawInput: hasRawInput(call.rawInput) ? call.rawInput : prev.rawInput,
         // The delegated-work facts (RFC 0055) arrive on *different* frames of
         // the same call: the subagent marker on the opening ones, the hand-off
         // on a later one carrying no status, and `status: "completed"` on one

@@ -38,9 +38,10 @@ describe("isRenderUiCall", () => {
     expect(isRenderUiCall("")).toBe(false);
   });
 
-  // Documented gap, pinned so it is a decision rather than a surprise.
-  it("does not match cursor's generic title", () => {
-    expect(isRenderUiCall("MCP: tool")).toBe(false);
+  // Cursor's real spelling, from the wire — the separator is ": ".
+  it("matches cursor's colon-space namespacing", () => {
+    expect(isRenderUiCall("silo: render_ui")).toBe(true);
+    expect(isRenderUiCall("silo: render_ui_help")).toBe(false);
   });
 });
 
@@ -61,6 +62,24 @@ describe("renderUiSource", () => {
   it("pulls the source the agent passed", () => {
     expect(renderUiSource({ source: 'root = Heading("x")' })).toBe(
       'root = Heading("x")',
+    );
+  });
+
+  // Cursor wraps the call: {providerIdentifier, toolName, args}. Seen live
+  // 2026-12-09 — reading only the top level rendered nothing for it.
+  it("pulls the source out of cursor's nested args", () => {
+    expect(
+      renderUiSource({
+        providerIdentifier: "silo",
+        toolName: "render_ui",
+        args: { source: 'root = Heading("x")' },
+      }),
+    ).toBe('root = Heading("x")');
+  });
+
+  it("prefers a top-level source when both are present", () => {
+    expect(renderUiSource({ source: "top", args: { source: "nested" } })).toBe(
+      "top",
     );
   });
 

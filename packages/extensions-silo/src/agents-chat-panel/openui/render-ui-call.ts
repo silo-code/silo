@@ -36,11 +36,10 @@ const TOOL = "render_ui";
  * title: a substring test would catch the help tool too and render its palette
  * as a block.
  *
- * Known gap: **cursor** titles an MCP call `"MCP: tool"` with the real name
- * nowhere in it, so its blocks fall through to an ordinary tool row. Matching
- * on the shape of `rawInput` instead would catch it, and would also catch any
- * other tool that happens to take a `source` string — not a trade worth making
- * for one vendor.
+ * Cursor's `"silo: render_ui"` matches here too — the separator is a colon and
+ * a space, which is still a separator run. (An earlier note claimed cursor
+ * titles every MCP call `"MCP: tool"`; that was from a probe harness that read
+ * a different field, and it is wrong.)
  */
 export function isRenderUiCall(title: string | undefined): boolean {
   if (!title) return false;
@@ -72,7 +71,15 @@ export function isRenderUiHelpCall(title: string | undefined): boolean {
  */
 export function renderUiSource(rawInput: unknown): string | undefined {
   if (typeof rawInput !== "object" || rawInput === null) return undefined;
-  const source = (rawInput as { source?: unknown }).source;
+  const outer = rawInput as { source?: unknown; args?: unknown };
+  // **Vendors disagree about where the arguments go.** Most put them at the
+  // top level; cursor wraps them — `{providerIdentifier, toolName, args}` —
+  // so the source is a level down. Both were seen on the wire (2026-12-09).
+  const nested =
+    typeof outer.args === "object" && outer.args !== null
+      ? (outer.args as { source?: unknown }).source
+      : undefined;
+  const source = typeof outer.source === "string" ? outer.source : nested;
   if (typeof source !== "string") return undefined;
   // The model has often just read the palette, which talks about fences, so
   // it sometimes passes a whole fenced block as `source`. Feeding that to the
