@@ -272,7 +272,11 @@ import {
 import { CopyButton } from "./CopyButton";
 import { PromptBubble } from "./PromptBubble";
 import { TranscriptMarkdown } from "./TranscriptMarkdown";
-import { isRenderUiCall, renderUiSource } from "./openui/render-ui-call";
+import {
+  isRenderUiCall,
+  renderUiSource,
+  RENDER_UI_SYSTEM_PROMPT_POINTER,
+} from "./openui/render-ui-call";
 /** Same lazy boundary `TranscriptMarkdown` uses — the OpenUI runtime is
  *  heavy and most transcripts never draw a block. */
 const OpenUiBlock = lazy(() => import("./openui/OpenUiBlock"));
@@ -2090,10 +2094,17 @@ export function AcpChatPanel({
     // that never draws a block. The await costs one module load, and only
     // when the setting is on.
     void (async () => {
+      // With "Rich UI blocks" on, the legacy fence route still needs the full
+      // ~4,000-token palette up front. Off — the default, and the direction —
+      // the agent gets a ~30-token pointer at the `render_ui` tools instead,
+      // and pulls the palette itself only if it decides to draw. The host
+      // delivers either through `_meta.systemPrompt.append`, and only to an
+      // agent the catalog records as honouring it (claude alone), so this
+      // costs nothing anywhere else.
       const systemPromptAppend = chatPanelSettingsService.getState()
         .richUiBlocks
         ? (await import("./openui/primer")).openUiPrimer()
-        : undefined;
+        : RENDER_UI_SYSTEM_PROMPT_POINTER;
       if (cancelled) return;
       await ctx.agents.sessions
         .connect(profileId, {
