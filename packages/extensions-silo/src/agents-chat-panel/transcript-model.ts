@@ -24,6 +24,7 @@
  * carries only what changed, so "absent" means "unchanged", not "now empty".
  */
 
+import { isRenderUiCall, renderUiSource } from "./openui/render-ui-call";
 import type {
   AgentBackgroundTaskState,
   AgentDelegationState,
@@ -1032,6 +1033,14 @@ export const TOOL_GROUP_INLINE_COUNT = 5;
  * delegated grouping below runs first, so what reaches the run-folding is
  * already free of the calls that were gathered under a dispatch.
  *
+ * A **`render_ui` call breaks it** for the same reason as all of the above: it
+ * is not a tool row at all on screen — the panel draws it as the rich block
+ * itself (RFC 0067). Folding it into a `"3 Shell · 2 Tool"` header hides the
+ * answer inside a collapsed row, which is the whole complaint this function
+ * exists to prevent, in its purest form. Observed live 2026-12-09 on claude,
+ * where the block landed mid-run and vanished into the fold; cursor's calls
+ * happened not to be grouped, so the same code looked correct there.
+ *
  * A **backgrounded** command (RFC 0058) breaks it for exactly that reason too
  * — a running shell folded into a settled-looking `"14 Shell"` header is the
  * original complaint restated — and for a second, mechanical one: a group's
@@ -1039,6 +1048,14 @@ export const TOOL_GROUP_INLINE_COUNT = 5;
  * task state a backgrounded row's liveness depends on. Keeping such a row out
  * of groups means that limitation never has to be worked around.
  */
+/** Whether this call is drawn as a rich block rather than a tool row — see
+ *  `openui/render-ui-call.ts`. Such an entry must never join a fold. */
+function rendersAsBlock(entry: ToolEntry): boolean {
+  return (
+    isRenderUiCall(entry.title) && renderUiSource(entry.rawInput) !== undefined
+  );
+}
+
 export function foldToolRuns(
   entries: readonly TranscriptEntry[],
 ): readonly RenderEntry[] {
@@ -1076,6 +1093,7 @@ export function foldToolRuns(
       entry.status !== "failed" &&
       !entry.subagent &&
       !entry.backgrounded &&
+      !rendersAsBlock(entry) &&
       entry.parentToolCallId === undefined
     ) {
       run.push(entry);
