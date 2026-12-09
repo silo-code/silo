@@ -68,7 +68,6 @@ describe("chatPanelSettingsService", () => {
     expect(values.get("confirmBeforeClearSession")).toBe(false);
     expect(seen).toHaveBeenCalledWith({
       confirmBeforeClear: false,
-      richUiBlocks: false,
     });
   });
 
@@ -83,7 +82,6 @@ describe("chatPanelSettingsService", () => {
     expect(chatPanelSettingsService.getState().confirmBeforeClear).toBe(false);
     expect(seen).toHaveBeenCalledWith({
       confirmBeforeClear: false,
-      richUiBlocks: false,
     });
   });
 
@@ -101,26 +99,5 @@ describe("chatPanelSettingsService", () => {
     hydrate("confirmBeforeClearSession", false);
 
     expect(chatPanelSettingsService.getState().confirmBeforeClear).toBe(true);
-  });
-});
-
-describe("richUiBlocks (RFC 0067)", () => {
-  it("defaults off and persists under its own key without touching the other setting", () => {
-    const { storage, values } = fakeStorage();
-    initChatPanelSettings(storage);
-    expect(chatPanelSettingsService.getState().richUiBlocks).toBe(false);
-    chatPanelSettingsService.set({ richUiBlocks: true });
-    expect(chatPanelSettingsService.getState().richUiBlocks).toBe(true);
-    expect(values.get("richUiBlocks")).toBe(true);
-    expect(values.has("confirmBeforeClearSession")).toBe(false);
-  });
-
-  it("reads a value that hydrates after activate, and ignores garbage", () => {
-    const { storage, hydrate } = fakeStorage();
-    initChatPanelSettings(storage);
-    hydrate("richUiBlocks", true);
-    expect(chatPanelSettingsService.getState().richUiBlocks).toBe(true);
-    hydrate("richUiBlocks", "yes");
-    expect(chatPanelSettingsService.getState().richUiBlocks).toBe(false);
   });
 });

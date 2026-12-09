@@ -1,20 +1,21 @@
 /**
- * The instructions that teach an agent to write OpenUI Lang for Silo's
- * component library (RFC 0067). Generated from the library itself —
- * `library.prompt()` prints the syntax rules, the grouped palette, and one
- * signature line per component — so adding a component to `library.tsx`
- * teaches the agent about it with no second list to keep in sync.
+ * The component palette an agent reads before it draws (RFC 0067). Generated
+ * from the library itself — `library.prompt()` prints the syntax rules, the
+ * grouped palette, and one signature line per component — so adding a
+ * component to `library.tsx` teaches the agent about it with no second list to
+ * keep in sync.
  *
- * Loaded lazily by the panel (this module pulls the OpenUI runtime in), and
- * sent once per session — see `primePromptText`.
+ * **Nothing in the app calls this at runtime any more.** The palette reaches
+ * the agent as the result of the `render_ui_help` MCP tool, pulled once by an
+ * agent that has already decided to draw. The host cannot import this module
+ * — the OpenUI runtime is the extension's — so the text is generated from here
+ * into `extension-host/agents/render-ui-palette.generated.ts`. This module is
+ * that generator, and the reason a component added to `library.tsx` still only
+ * has to be described once.
  */
 
 import type { Library } from "@openuidev/lang-core";
 import { openUiLibrary } from "./library";
-
-const PREAMBLE = `# Rich visuals (optional)
-
-The chat UI you are talking to (Silo) can render a small set of visual components inline. When a chart, a table, a set of headline numbers, or a pass/fail checklist would communicate better than prose, you MAY include a fenced \`\`\`openui-lang block in your normal markdown reply. Most replies need no block at all — keep doing your work exactly as before, and only reach for one when a visual genuinely helps.`;
 
 /**
  * The rules worth spending tokens on, in rough order of how often a first
@@ -52,16 +53,10 @@ appears in the conversation immediately, with nothing for the user to open —
 and do not call \`render_ui\` with anything but the syntax described here. You only need to read this once per session — after this, call
 \`render_ui\` directly.`;
 
-/** How the agent will deliver the block it writes. */
-export type OpenUiPrimerTransport = "fence" | "tool";
-
-export function openUiPrimer(
-  library: Library = openUiLibrary,
-  transport: OpenUiPrimerTransport = "fence",
-): string {
+export function openUiPrimer(library: Library = openUiLibrary): string {
   return library.prompt({
     inlineMode: true,
-    preamble: transport === "tool" ? TOOL_PREAMBLE : PREAMBLE,
+    preamble: TOOL_PREAMBLE,
     additionalRules: RULES,
   });
 }

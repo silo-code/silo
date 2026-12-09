@@ -439,10 +439,26 @@ Three findings worth keeping, each of which cost a debugging round:
   this draws _in the conversation_, with nothing to open — and assert the host
   outright. How far that goes is unmeasured.
 
-**The primer path is now redundant** and the `richUiBlocks` setting with it.
-Both are still in the tree, deliberately: deleting them before the tool route
-has run for a while would leave no fallback. That removal is the next change,
-not this one.
+**The primer path and the `richUiBlocks` setting are gone (2026-12-09).**
+Nothing is added to the user's turn any more: what goes on the wire is what the
+user typed, so a transcript ingested elsewhere is no longer five pages of
+component documentation attributed to them. That was this document's original
+complaint and it is now structurally impossible rather than merely switched
+off.
+
+What remains of the old route, and why:
+
+- **A fence still renders.** An agent that writes one anyway — having read the
+  palette and ignored its instruction, or carrying the habit from another
+  client — gets a block rather than a wall of syntax. It is a fallback, not a
+  route: nothing teaches the fence form any more.
+- **`primer.ts` stays as the palette generator.** It has no runtime caller; it
+  generates the text into
+  `extension-host/agents/render-ui-palette.generated.ts`, because the host
+  cannot import the OpenUI runtime. It is the reason a component added to
+  `library.tsx` still only has to be described once.
+- **`openUiPrimed` is deleted.** It existed to avoid sending the preamble
+  twice, and there is no preamble.
 
 ## Open questions
 

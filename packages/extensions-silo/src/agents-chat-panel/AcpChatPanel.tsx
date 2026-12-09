@@ -176,7 +176,6 @@ import {
 } from "./ClearSessionDialog";
 import { ResumeSessionDialog } from "./ResumeSessionDialog";
 import { chatPanelSettingsService } from "./settings-store";
-import { primePromptText } from "./openui/fence";
 import { OpenUiHostContext, type OpenUiHost } from "./openui/host-context";
 import { loadImage as loadBlockImage } from "./openui/image-source";
 import { OPENUI_PANEL_KIND } from "./openui/panel-kind";
@@ -393,8 +392,6 @@ export interface AcpChatPanelParams {
    * session handle but resumes the *same* agent context, which already
    * carries the primer. Keying the guard on the handle alone re-sent it every
    * time: one real session was measured with four copies.
-   */
-  openUiPrimed?: boolean;
   /**
    * Last transcript scroll offset — read when this panel is created (a
    * restart, or a close-and-reopen from its `DockPanelRecord`). Only applies to
@@ -2049,10 +2046,7 @@ export function AcpChatPanel({
       // so — otherwise closing and reopening the tab before the next turn
       // would seed Context (or the title) from the conversation Clear just
       // discarded.
-      api.updateParameters({ usage: null, title: null, openUiPrimed: false });
-      // Clear starts a fresh agent context, so the component library has to
-      // be taught again (RFC 0067).
-      openUiPrimedRef.current = false;
+      api.updateParameters({ usage: null, title: null });
     }
     const seedTitle = seedTitleFor(params.title, restart?.intent ?? null);
     setPermissions([]);
@@ -2094,17 +2088,12 @@ export function AcpChatPanel({
     // that never draws a block. The await costs one module load, and only
     // when the setting is on.
     void (async () => {
-      // With "Rich UI blocks" on, the legacy fence route still needs the full
-      // ~4,000-token palette up front. Off — the default, and the direction —
-      // the agent gets a ~30-token pointer at the `render_ui` tools instead,
-      // and pulls the palette itself only if it decides to draw. The host
-      // delivers either through `_meta.systemPrompt.append`, and only to an
-      // agent the catalog records as honouring it (claude alone), so this
-      // costs nothing anywhere else.
-      const systemPromptAppend = chatPanelSettingsService.getState()
-        .richUiBlocks
-        ? (await import("./openui/primer")).openUiPrimer()
-        : RENDER_UI_SYSTEM_PROMPT_POINTER;
+      // A ~30-token pointer at the `render_ui` tools; the agent pulls the
+      // ~4,000-token palette itself, via `render_ui_help`, only if it decides
+      // to draw. The host delivers this through `_meta.systemPrompt.append`
+      // and only to an agent the catalog records as honouring it (claude
+      // alone), so it costs nothing anywhere else.
+      const systemPromptAppend = RENDER_UI_SYSTEM_PROMPT_POINTER;
       if (cancelled) return;
       await ctx.agents.sessions
         .connect(profileId, {
@@ -2147,9 +2136,6 @@ export function AcpChatPanel({
             return;
           }
           handleRef.current = handle;
-          // The system prompt carries the component library for this session,
-          // so the inline fallback must not also send it (RFC 0067).
-          if (handle.systemPromptApplied) openUiPrimedRef.current = true;
           // Paint prior turns before subscribing to live ones — the journal
           // (RFC 0042), whether from a `resume` reconnect (no replay: this is
           // the only record) or a `"journal-only"` degraded session.
@@ -2476,14 +2462,9 @@ export function AcpChatPanel({
 
   // --- sending -------------------------------------------------------------
   // Whether this *session* has been taught the component library (RFC 0067).
-  // Seeded from the persisted panel state rather than tracked per handle: a
-  // reconnect makes a new handle but resumes the same agent context, so
-  // priming again only duplicates five pages in the agent's transcript.
-  // Cleared with the session itself — see the `/clear` reset below.
-  const openUiPrimedRef = useRef<boolean>(params.openUiPrimed === true);
   /**
-   * Deliver one prompt turn: append the user's entry, prime the session for
-   * rich UI blocks if it has not been primed, send, and settle the turn.
+   * Deliver one prompt turn: append the user's entry, send it, and settle the
+   * turn. Nothing is added to what the user typed.
    *
    * Extracted from `send` so a **form submit inside a rich block** (RFC 0067)
    * reaches exactly the same path. A form's answers are a turn like any
@@ -2508,27 +2489,12 @@ export function AcpChatPanel({
         ),
       );
       setBusy(true);
-      // Rich UI blocks (RFC 0067): the agent learns the component library in
-      // this session's first prompt. On the wire only — the transcript entry
-      // above shows what the user typed.
-      const richUiBlocks = chatPanelSettingsService.getState().richUiBlocks;
-      const alreadyPrimed = openUiPrimedRef.current;
-      const primed = primePromptText({
-        text,
-        enabled: richUiBlocks,
-        alreadyPrimed,
-        // The primer module pulls the OpenUI runtime in — loaded only when it
-        // is about to be sent.
-        primer:
-          richUiBlocks && !alreadyPrimed
-            ? (await import("./openui/primer")).openUiPrimer()
-            : "",
-      });
-      if (primed.primed) {
-        openUiPrimedRef.current = true;
-        api.updateParameters({ openUiPrimed: true });
-      }
-      const wireText = primed.text;
+      // Nothing is added to the user's turn. Rich UI blocks (RFC 0067) reach
+      // the agent as MCP tools, and the nudge toward them rides the *system*
+      // prompt — so what goes on the wire is what the user typed, and a
+      // transcript ingested elsewhere is not five pages of component docs
+      // attributed to them.
+      const wireText = text;
       const blocks: AgentPromptBlock[] = [
         ...files.map(
           (f): AgentPromptBlock => ({

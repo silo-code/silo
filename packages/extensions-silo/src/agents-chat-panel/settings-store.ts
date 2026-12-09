@@ -30,21 +30,11 @@ export interface ChatPanelSettings {
    * setting (Settings → Agents → Chat) is how it comes back.
    */
   confirmBeforeClear: boolean;
-  /**
-   * Whether the agent is taught to write rich UI blocks (RFC 0067, proof of
-   * concept): the first prompt of each session carries the OpenUI component
-   * library's instructions, and a fenced ```` ```openui-lang ```` block in a
-   * reply renders as components instead of code. Off by default — it costs
-   * about 3,700 tokens per session and is experimental.
-   */
-  richUiBlocks: boolean;
 }
 
 const STORAGE_KEY_CONFIRM_BEFORE_CLEAR = "confirmBeforeClearSession";
-const STORAGE_KEY_RICH_UI_BLOCKS = "richUiBlocks";
 
 export const DEFAULT_CONFIRM_BEFORE_CLEAR = true;
-export const DEFAULT_RICH_UI_BLOCKS = false;
 
 /** Guard against garbage in storage (or a value from a future version). */
 function coerceBoolean(v: unknown, fallback: boolean): boolean {
@@ -53,7 +43,6 @@ function coerceBoolean(v: unknown, fallback: boolean): boolean {
 
 let settings: ChatPanelSettings = {
   confirmBeforeClear: DEFAULT_CONFIRM_BEFORE_CLEAR,
-  richUiBlocks: DEFAULT_RICH_UI_BLOCKS,
 };
 let backingStorage: ExtensionStorage | null = null;
 const listeners = new Set<(s: ChatPanelSettings) => void>();
@@ -73,9 +62,6 @@ export const chatPanelSettingsService: ReactiveService<ChatPanelSettings> & {
         STORAGE_KEY_CONFIRM_BEFORE_CLEAR,
         settings.confirmBeforeClear,
       );
-    }
-    if (patch.richUiBlocks !== undefined) {
-      backingStorage?.set(STORAGE_KEY_RICH_UI_BLOCKS, settings.richUiBlocks);
     }
     for (const l of listeners) l(settings);
   },
@@ -99,15 +85,8 @@ export function initChatPanelSettings(storage: ExtensionStorage): {
       ),
       DEFAULT_CONFIRM_BEFORE_CLEAR,
     );
-    const richUiBlocks = coerceBoolean(
-      storage.get<boolean>(STORAGE_KEY_RICH_UI_BLOCKS, settings.richUiBlocks),
-      DEFAULT_RICH_UI_BLOCKS,
-    );
-    if (
-      confirmBeforeClear !== settings.confirmBeforeClear ||
-      richUiBlocks !== settings.richUiBlocks
-    ) {
-      settings = { ...settings, confirmBeforeClear, richUiBlocks };
+    if (confirmBeforeClear !== settings.confirmBeforeClear) {
+      settings = { ...settings, confirmBeforeClear };
       for (const l of listeners) l(settings);
     }
   }

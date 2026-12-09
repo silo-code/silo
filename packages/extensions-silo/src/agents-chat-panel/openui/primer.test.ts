@@ -22,12 +22,12 @@ describe("openUiPrimer", () => {
     expect(primer).toContain("a ranking is a BarChart");
   });
 
-  it("frames visuals as optional rather than the whole reply", () => {
-    // OpenUI's default intro says the ENTIRE response must be openui-lang —
-    // wrong for a coding agent, and the preamble replaces it.
-    expect(primer).not.toContain("ENTIRE response");
-    expect(primer).toContain("Most replies need no block at all");
-    expect(primer).toContain("never put code you are proposing");
+  // The palette now only ever ships with the tool preamble: it is read by an
+  // agent that has already decided to draw, via `render_ui_help`.
+  it("sends the agent to render_ui rather than to a fenced block", () => {
+    const p = openUiPrimer();
+    expect(p).toContain("render_ui");
+    expect(p).toMatch(/do not paste it/i);
   });
 
   it("stays a one-time cost rather than a document", () => {
