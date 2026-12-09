@@ -35,6 +35,12 @@ import {
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
+const CALLER = {
+  workspaceId: "ws_1",
+  sessionId: "s1",
+  label: "Claude (chat)",
+} as const;
+
 /** Push one frame in as Rust would, and return the frame sent back. */
 async function roundTrip(
   connectionId: string,
@@ -131,7 +137,7 @@ describe("answering a frame", () => {
   });
 
   it("serves the registered connection's tools", async () => {
-    registerAgentMcpConnection("c1");
+    registerAgentMcpConnection("c1", () => CALLER);
     const frame = await roundTrip("c1", {
       jsonrpc: "2.0",
       id: 2,
@@ -142,7 +148,7 @@ describe("answering a frame", () => {
   });
 
   it("runs a tool for a live connection and echoes its text", async () => {
-    registerAgentMcpConnection("c1");
+    registerAgentMcpConnection("c1", () => CALLER);
     const frame = await roundTrip("c1", toolCall("silo_echo", { text: "hi" }));
     expect(isError(frame)).toBe(false);
     const content = (frame.result as { content: [{ text: string }] }).content;
@@ -166,13 +172,13 @@ describe("answering a frame", () => {
   });
 
   it("stops serving a connection once it is disposed", async () => {
-    const reg = registerAgentMcpConnection("c1");
+    const reg = registerAgentMcpConnection("c1", () => CALLER);
     reg.dispose();
     expect(isError(await roundTrip("c1", toolCall("silo_echo")))).toBe(true);
   });
 
   it("reports Silo's own version in the handshake", async () => {
-    registerAgentMcpConnection("c1");
+    registerAgentMcpConnection("c1", () => CALLER);
     const frame = await roundTrip("c1", {
       jsonrpc: "2.0",
       id: 3,
@@ -186,7 +192,7 @@ describe("answering a frame", () => {
   // Rust is blocking an HTTP request on the reply, and an agent left waiting
   // retries the call — so every frame must come back answered.
   it("answers a frame for an unknown method rather than dropping it", async () => {
-    registerAgentMcpConnection("c1");
+    registerAgentMcpConnection("c1", () => CALLER);
     const frame = await roundTrip("c1", {
       jsonrpc: "2.0",
       id: 9,

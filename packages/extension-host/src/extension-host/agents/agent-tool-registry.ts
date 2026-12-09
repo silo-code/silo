@@ -1,11 +1,10 @@
 /**
  * The tools Silo offers its Chat agents over MCP (RFC 0070 phase 1).
  *
- * **Phase 1 ships no tool of consequence, on purpose.** The motivating
- * consumer is `render_ui` (RFC 0067), which needs the endpoint and none of the
- * session machinery; `handoff` and `spawn_thread` are phase 2. What is here is
- * one echo tool whose only job is proving the path end to end — agent sees it,
- * agent calls it, the answer comes back.
+ * Phase 1 shipped only `silo_echo`, a proof of path. Phase 2a adds
+ * `silo_handoff`, the first real one. `spawn_thread` is phase 2b and is the
+ * point at which the no-consent policy below has to be revisited, because it
+ * prompts a model with nobody in the loop.
  *
  * **A Silo tool asks for no special privilege.** It appears in the agent's tool
  * list and is governed by the **agent's own** permission model, like every
@@ -22,18 +21,40 @@
  * decision to take on the record in ADR 0061, not a line to add to the array
  * below.
  *
- * **It is registered in development builds only.** A junk tool is not free: an
- * MCP tool arrives behind Claude's `ToolSearch`, so it competes for discovery
- * with the user's own MCP servers, for a tool that does nothing. A release build
- * therefore binds the endpoint, authenticates, and answers `tools/list` with an
- * empty list until phase 2 gives it something real to say.
+ * **`silo_echo` is registered in development builds only.** A junk tool is not
+ * free: an MCP tool arrives behind Claude's `ToolSearch`, so it competes for
+ * discovery with the user's own MCP servers, for a tool that does nothing.
+ * `silo_handoff` (phase 2a) is a real feature and ships in every build, so a
+ * release `tools/list` is no longer empty.
  */
+
+import { HANDOFF_TOOL } from "./tools/handoff";
 
 /** JSON Schema for a tool's arguments, as MCP's `inputSchema`. */
 export type AgentToolInputSchema = Readonly<Record<string, unknown>>;
 
 /** Arguments as they arrive from the model — unvalidated by construction. */
 export type AgentToolArgs = Readonly<Record<string, unknown>>;
+
+/**
+ * Who is on the other end of one connection id — what a tool is allowed to know
+ * about its caller.
+ *
+ * **Facts, never handles.** A tool gets the ids it needs to act on the right
+ * session and workspace; it does not get the session object, so it cannot reach
+ * past what this type names. The first consumer is `silo_handoff`, which has to
+ * open a tab in the *caller's* workspace rather than whichever one happens to
+ * be focused.
+ */
+export interface AgentMcpCaller {
+  /** The workspace that owns the calling Chat tab, fixed for the session. */
+  readonly workspaceId: string;
+  /** The calling Chat session's own id, for logs and for a tool that needs to
+   *  avoid acting on its own tab. */
+  readonly sessionId: string;
+  /** The profile label, for a sentence a human will read. */
+  readonly label: string;
+}
 
 export interface AgentTool {
   /** The MCP tool name. Agents namespace it per vendor (`mcp__silo__echo`,
@@ -51,7 +72,7 @@ export interface AgentTool {
    * call once or twice — so slow work must be started and reported later
    * (phase 2's delivery queue), never awaited here.
    */
-  run(args: AgentToolArgs): Promise<string> | string;
+  run(args: AgentToolArgs, caller: AgentMcpCaller): Promise<string> | string;
 }
 
 /** A string argument, or `undefined` for anything else. The model is not a
@@ -93,7 +114,10 @@ export const ECHO_TOOL: AgentTool = {
  * behaviour — an empty registry — is a unit test rather than an assumption.
  */
 export function agentToolsFor(isDev: boolean): AgentTool[] {
-  return isDev ? [ECHO_TOOL] : [];
+  // `silo_handoff` is a feature and ships everywhere. `silo_echo` is a
+  // proof-of-path and stays out of release builds — an MCP tool arrives behind
+  // Claude's `ToolSearch`, so a useless one costs real users discovery budget.
+  return isDev ? [HANDOFF_TOOL, ECHO_TOOL] : [HANDOFF_TOOL];
 }
 
 /** The registry this build actually serves. */

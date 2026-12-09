@@ -6,19 +6,19 @@ import {
 } from "./agent-tool-registry";
 
 describe("agentToolsFor (RFC 0070 R9)", () => {
-  it("serves the echo tool in a development build", () => {
-    expect(agentToolsFor(true).map((t) => t.name)).toEqual(["silo_echo"]);
+  it("serves the handoff tool and the echo tool in a development build", () => {
+    expect(agentToolsFor(true).map((t) => t.name)).toEqual([
+      "silo_handoff",
+      "silo_echo",
+    ]);
   });
 
   // A junk tool is not free in a release build: an MCP tool arrives behind
   // Claude's ToolSearch, so it competes for discovery with the user's own MCP
-  // servers, for a tool that does nothing.
-  it("serves nothing in a release build", () => {
-    expect(agentToolsFor(false)).toEqual([]);
-  });
-
-  it("ships exactly one tool, so phase 1 cannot grow a surface", () => {
-    expect(agentToolsFor(true)).toHaveLength(1);
+  // servers, for a tool that does nothing. `silo_handoff` is a real feature and
+  // does ship.
+  it("serves only the handoff tool in a release build", () => {
+    expect(agentToolsFor(false).map((t) => t.name)).toEqual(["silo_handoff"]);
   });
 });
 
@@ -31,7 +31,7 @@ describe("agentToolByName", () => {
 
   it("returns undefined for a name it does not serve", () => {
     // The model invents names; this must not throw.
-    expect(agentToolByName("silo_handoff", tools)).toBeUndefined();
+    expect(agentToolByName("silo_spawn_thread", tools)).toBeUndefined();
     expect(agentToolByName("", tools)).toBeUndefined();
   });
 });

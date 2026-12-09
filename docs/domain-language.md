@@ -1305,17 +1305,31 @@ host state.
 _Avoid_: MCP server (reserve for a server the _user_ configured, which Silo
 consumes rather than serves); tool server
 
-**Tool Gate**:
-Silo's own consent step before an Agent Tool runs, declared per tool and
-**failing closed**. It exists because consent cannot be delegated to the agent:
-three of the five agents that support `mcpServers` issue no
-`session/request_permission` at all for an MCP tool call. It reuses the same
-permission surface an agent's own request is rendered on, so the asymmetry is
-worth stating — an agent's permission request is _not_ a safety boundary (it
-routes through only if the agent chooses to), while a Tool Gate is the only
-thing that can start the call.
+**Tool Gate** — _the thing Silo deliberately does not have_ (ADR 0061):
+A consent step of Silo's own before an **Agent Tool** runs. Built, then
+**withdrawn**, and the term is kept so it is not reinvented: an MCP tool call is
+synchronous with a hard 60s ceiling on Cursor, so it cannot wait for a human,
+and the version that tried answered the agent with a transport error while the
+prompt was still on screen. An Agent Tool is therefore an ordinary tool,
+governed by the **agent's own** permission model. The gap that accepts is
+recorded in ADR 0061: claude and copilot ask per call, codex, cursor and
+opencode ask nothing and have no setting to switch on. A tool that spends money
+or writes files reopens the decision.
 _Avoid_: Permission request (that is the agent asking Silo — the other
-direction); approval prompt
+direction); approval prompt; using this term for anything shipping today
+
+**Handoff** (`silo_handoff`, RFC 0070 phase 2a):
+An **Agent Tool** that opens a new Chat tab with text already in its composer,
+and returns. The user presses send, so **nothing reaches a model until a human
+acts** — which is what lets it ship under the no-consent position above. Silo
+owns no session for it: the tab is an ordinary Chat panel with an ordinary
+lifecycle.
+A handoff is **not** a Spawned Thread: the distinction is whether Silo owns a
+child session, and a handoff does not, which is why it needs no registry, depth
+cap or completion route.
+_Avoid_: Delegation, subagent, spawn (those are the Spawned Thread, which
+prompts a model unattended); "transfer" (that is RFC 0060's session transfer, a
+different thing)
 
 ### File Links
 
