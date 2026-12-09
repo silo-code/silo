@@ -45,12 +45,13 @@ Deliberately **not** on the list: `url`-mode elicitation (a different feature
 wearing the same method name — see above), `additionalDirectories` (unused on
 purpose), and everything in the `v2 draft` tier (unreachable — see the end of
 Analysis). `mcpCapabilities` is also off the list, but for a different reason
-than before: `mcpServers` has been **probed and works**
-([`acp-mcp-recon.md`](acp-mcp-recon.md), 2026-12-07), and is the foundation
-under `render_ui` / `spawn_thread` / `handoff` — so it is a gap now carried by
-[RFC 0070](proposals/0070-silo-owned-agent-tools.md) rather than a feature to
-slot in here, and the capability field itself
-turned out not to be worth reading. See Analysis.
+than before: `mcpServers` has been **probed, and built on**
+([`acp-mcp-recon.md`](acp-mcp-recon.md), 2026-12-07 →
+[RFC 0070](proposals/0070-silo-owned-agent-tools.md) phase 1, ADR 0061) — Silo
+now serves its own MCP endpoint and sends a populated `mcpServers` on all three
+session methods. The capability field itself stays unread because the probe
+showed it is unreliable in both directions; support is a per-agent catalog fact
+instead. See Analysis.
 
 ## Analysis
 
@@ -108,15 +109,18 @@ Two leftovers worth noting but not grouping:
   real bug on the list.
 - `SessionCapabilities.additionalDirectories` — Silo passes a single working
   checkout. Genuinely unused rather than accidentally missed; leave it.
-- `AgentCapabilities.mcpCapabilities` — still unread, but **no longer "unused on
-  purpose."** Silo hardcodes `mcpServers: []` on `session/new`, `session/load`
-  and `session/resume` (`acp-jsonrpc.ts`), and a 2026-12-07 probe
+- `AgentCapabilities.mcpCapabilities` — **unread on purpose, and now for a
+  measured reason rather than an unexamined one.** `mcpServers` itself is no
+  longer a gap: a 2026-12-07 probe
   ([`acp-mcp-recon.md`](acp-mcp-recon.md)) found that populating it **works** —
   five of six catalog agents (claude, codex, copilot, cursor, opencode) saw and
-  called a Silo-supplied MCP tool, over stdio and over HTTP; only pi silently
-  ignored it. That makes `mcpServers` the foundation under three prospective
-  Chat features (`render_ui`, `spawn_thread`, `handoff`), so this is now a
-  **deliberate gap carried by [RFC 0070](proposals/0070-silo-owned-agent-tools.md)**, not a dead name.
+  called a Silo-supplied MCP tool, over stdio and over HTTP — and
+  [RFC 0070](proposals/0070-silo-owned-agent-tools.md) phase 1 built on it:
+  Silo serves its own loopback MCP endpoint (ADR 0061) and sends a populated
+  `mcpServers` on **all three** of `session/new`, `session/load` and
+  `session/resume`. Which agents get it is a per-agent catalog fact
+  (`acpLaunch.mcpServers`), so pi — whose support is unresolved rather than
+  absent — still receives `[]`.
 
   The probe's own verdict on the capability field, though, is that reading it
   would not help: it advertises only the _extra_ transports (`http`/`sse`), so

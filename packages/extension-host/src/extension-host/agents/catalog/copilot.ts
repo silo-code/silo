@@ -25,7 +25,7 @@ export function buildCopilotAgentDefinition(
     // empirical run is what found the flag.
     promptDelivery: { kind: "flag", flag: "--interactive" },
     // RFC 0038 §5h — `copilot --acp` speaks ACP built in (verified 2026-09-08).
-    acpLaunch: { kind: "builtin", args: ["--acp"] },
+    acpLaunch: { kind: "builtin", args: ["--acp"], mcpServers: "verified" },
     // Title first: captured live on Windows (2026-08-24), Copilot emitted no
     // OSC 9;4 at all for a whole session, so the progress detector alone left
     // its activity permanently stale. The title is its per-turn signal and also
@@ -73,7 +73,17 @@ export function buildCopilotAgentDefinition(
       "step, answered the prompt, and left its composer up, so " +
       "`promptDelivery` is { kind: 'flag', flag: '--interactive' }. A " +
       "`--help`-only read would have concluded 'no opening prompt' here, " +
-      "which is exactly why this field is reconned empirically.",
+      "which is exactly why this field is reconned empirically. " +
+      "MCP recon (2026-12-07): a populated `mcpServers` on " +
+      "`session/new` is honoured and the agent CALLED a Silo-supplied " +
+      "tool, over stdio and streamable HTTP alike, which is what " +
+      "the `acpLaunch.mcpServers` fact records. A stdio entry " +
+      'WITHOUT the `type: "stdio"` discriminator is silently ' +
+      "dropped here — " +
+      "`session/new` succeeds, no server spawns, the agent answers as " +
+      "though the tool does not exist; adding `type` fixed it " +
+      "outright. Its MCP client also probes a non-standard " +
+      "`server/discover` first and tolerates -32601.",
     upstreamRefs: [
       "https://docs.github.com/en/copilot/reference/hooks-configuration",
       "https://github.com/github/copilot-cli",

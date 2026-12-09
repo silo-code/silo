@@ -31,7 +31,7 @@ export function buildCursorAgentDefinition(
     promptDelivery: { kind: "argv" },
     // RFC 0038 §5h — `cursor-agent acp` speaks ACP built in (spawned and
     // `initialize`d, 2026-09-08). Nothing to fetch.
-    acpLaunch: { kind: "builtin", args: ["acp"] },
+    acpLaunch: { kind: "builtin", args: ["acp"], mcpServers: "verified" },
     // OSC 0 title status (preferred), ported from silo-extensions/agent-monitor.
     // Only emitted when `display.showStatusIndicators` is true in
     // ~/.cursor/cli-config.json — the upstream *default is false* — so the raw
@@ -94,7 +94,15 @@ export function buildCursorAgentDefinition(
       "left the 'Add a follow-up' composer up, so `promptDelivery` is " +
       "{ kind: 'argv' }. `-p/--print` is the non-interactive mode, a NO for " +
       "this field. NOTE the hook/activity findings above were confirmed at " +
-      "2026.07.23-e383d2b and were not re-run.",
+      "2026.07.23-e383d2b and were not re-run. " +
+      "MCP recon (2026-12-07): a populated `mcpServers` on " +
+      "`session/new` is honoured and the agent CALLED a Silo-supplied " +
+      "tool, over stdio and streamable HTTP alike, which is what " +
+      "the `acpLaunch.mcpServers` fact records. It issues NO " +
+      "`session/request_permission` for an MCP tool call, and cancels " +
+      "a `tools/call` at a hard 60s that progress notifications do " +
+      "NOT reset — the tightest MCP deadline in the catalog, and the " +
+      "reason a Silo tool must never hold a call open.",
     upstreamRefs: [
       "https://docs.cursor.com/en/cli/reference/hooks",
       "https://docs.cursor.com/en/cli/overview",

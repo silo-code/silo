@@ -287,6 +287,34 @@ export type AgentAcpLaunch = {
    * agent's advertised tools, never infer it from docs.
    */
   env?: Readonly<Record<string, string>>;
+  /**
+   * Whether this agent has been **observed** to honour the `mcpServers`
+   * parameter on `session/new` — the only protocol-level way Silo can hand an
+   * agent tools of its own (RFC 0070, ADR 0061).
+   *
+   * `"verified"` means a probe watched this agent connect to a Silo-supplied
+   * MCP server and *call a tool on it*. Anything else — including an agent
+   * that accepted a populated `mcpServers` without erroring — is left
+   * **undefined**, and an undefined entry is sent `mcpServers: []`, exactly as
+   * every agent was before this field existed.
+   *
+   * **The bar is a tool call, not an accepted parameter**, and that is the
+   * whole point of the field. pi accepts a populated `mcpServers` with no
+   * error and never spawns the server; the failure is completely silent —
+   * `session/new` succeeds, nothing logs, and the model simply reports no such
+   * tool. An agent that would do that must get no tool at all rather than a
+   * tool that does nothing.
+   *
+   * **It cannot be replaced by capability negotiation, which was tried.**
+   * `agentCapabilities.mcpCapabilities` advertises only the *extra* transports
+   * (`http`, `sse`), so stdio — the baseline every agent supports — is
+   * unlisted everywhere, and pi advertises both extras as unsupported while
+   * also ignoring stdio. Reading it as a gate is wrong in both directions,
+   * which is why this is a catalog fact filled by a run, in the same style as
+   * {@link AgentAcpLaunch.env} and {@link AgentDefinition.promptDelivery}.
+   * See `docs/adding-a-coding-agent.md` for the recon a new agent must do.
+   */
+  mcpServers?: "verified";
 } & (
   | { kind: "builtin"; args: string[] }
   | { kind: "adapter"; package: string; version: string }

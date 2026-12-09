@@ -19,7 +19,7 @@ export const opencodeAgent: AgentDefinition = {
   // stayed in the TUI. This entry is why the union has a `"flag"` member.
   promptDelivery: { kind: "flag", flag: "--prompt" },
   // RFC 0038 §5h — `opencode acp` speaks ACP built in (verified 2026-09-08).
-  acpLaunch: { kind: "builtin", args: ["acp"] },
+  acpLaunch: { kind: "builtin", args: ["acp"], mcpServers: "verified" },
   // Its async session-naming rename (see `contract` below) leads with this —
   // redundant once the tab shows OpenCode's icon.
   titleIdentityPrefix: "OC | ",
@@ -72,7 +72,14 @@ export const opencodeAgent: AgentDefinition = {
     "`--prompt <string>` is the interactive opening-prompt form: run in a " +
     'real terminal, `opencode --prompt "<text>"` answered and left the TUI ' +
     "up. (`opencode run [message..]` is the separate non-interactive verb and " +
-    "is a NO for this field.)",
+    "is a NO for this field.) " +
+    "MCP recon (2026-12-07): a populated `mcpServers` on " +
+    "`session/new` is honoured and the agent CALLED a Silo-supplied " +
+    "tool, over stdio and streamable HTTP alike, which is what " +
+    "the `acpLaunch.mcpServers` fact records. It issues NO " +
+    "`session/request_permission` for an MCP tool call. Its 60s " +
+    "`tools/call` deadline IS extended by progress notifications, " +
+    "unlike Cursor's.",
   upstreamRefs: [
     "https://opencode.ai",
     "https://github.com/sst/opencode",

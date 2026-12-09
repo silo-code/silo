@@ -48,6 +48,7 @@ export function buildCodexAgentDefinition(
       kind: "adapter",
       package: "@agentclientprotocol/codex-acp",
       version: "1.10.0",
+      mcpServers: "verified",
     },
     // "Working" is the shared spinner detector in `detectClaudeCode` (Codex uses
     // the braille range Claude used to); detectCodexCLI covers its own explicit
@@ -142,7 +143,15 @@ export function buildCodexAgentDefinition(
       "not, so the adapter reads the directory it is given and the editor\'s " +
       "config-directory field is honoured on the Chat arm as well as by the " +
       "CLI. (Empty-dir rather than a copied ~/.codex on purpose — it settles " +
-      "the same question without duplicating auth.json anywhere.)",
+      "the same question without duplicating auth.json anywhere.) " +
+      "MCP recon (2026-12-07): a populated `mcpServers` on " +
+      "`session/new` is honoured and the agent CALLED a Silo-supplied " +
+      "tool, over stdio and streamable HTTP alike, which is what " +
+      "the `acpLaunch.mcpServers` fact records. It retains the " +
+      "servers across `session/load` even when passed `[]`, and " +
+      "issues NO `session/request_permission` for an MCP tool call — " +
+      "it auto-approves via its own in-process Guardian Review, which " +
+      "is why Silo gates these calls itself (ADR 0061).",
     upstreamRefs: [
       "https://developers.openai.com/codex/hooks",
       "https://developers.openai.com/codex/config-advanced",

@@ -159,6 +159,14 @@ pub fn run() {
             // report a wedged webview at all.
             commands::control::host::register(app.handle());
 
+            // The agent MCP endpoint (RFC 0070 phase 1, ADR 0061). Also in
+            // every build: an agent's MCP client speaks HTTP or stdio and
+            // nothing else, so the Control API's socket is not reachable by
+            // one, and a per-connection bearer token is the gate instead. A
+            // bind failure here is survivable by design — sessions fall back to
+            // an empty `mcpServers` and Chat behaves as it did before.
+            commands::agent_mcp::register(app.handle());
+
             // macOS: install a Shift-state monitor at the AppKit layer.
             // WebKit eats every JS key event during an HTML5 drag, but
             // NSEvent's local monitor sits below that and still sees the
@@ -281,6 +289,11 @@ pub fn run() {
             commands::acp::acp_stderr_tail,
             commands::acp::acp_close,
             commands::acp::force_quit,
+            // The agent MCP endpoint's two commands (RFC 0070, ADR 0061).
+            // Minting and revoking a per-connection token is all the webview
+            // asks of it; frames arrive as `agent-mcp://request` events.
+            commands::agent_mcp::agent_mcp_bind,
+            commands::agent_mcp::agent_mcp_release,
             commands::process::process_exec,
             commands::process::process_exec_kill,
             commands::process::process_kill_group,

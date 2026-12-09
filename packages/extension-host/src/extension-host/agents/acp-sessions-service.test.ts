@@ -17,6 +17,26 @@ const fakeClient = {
   dispose: vi.fn(),
 };
 let captured: AcpClientCallbacks;
+let capturedOptions: { mcpServers?: () => unknown[] } | undefined;
+
+// --- mock Silo's own MCP endpoint (RFC 0070) -------------------------------
+// The real one invokes Rust. What a unit test needs is the connection object
+// the service registers, so the gate it hands over can be driven directly.
+const mcpBind = vi.fn(async (_id: string) => mcpBinding);
+let mcpBinding: { url: string; token: string } | null = {
+  url: "http://127.0.0.1:5/mcp",
+  token: "tok",
+};
+let registeredConnection: string | undefined;
+const mcpRelease = vi.fn(async (_id: string) => {});
+vi.mock("./mcp-endpoint", () => ({
+  bindAgentMcp: (id: string) => mcpBind(id),
+  registerAgentMcpConnection: (id: string) => {
+    registeredConnection = id;
+    return { dispose: () => (registeredConnection = undefined) };
+  },
+  releaseAgentMcp: (id: string) => mcpRelease(id),
+}));
 
 const transportCalls: Record<string, unknown>[] = [];
 vi.mock("./acp-transport", () => ({
@@ -44,10 +64,17 @@ vi.mock("./acp-jsonrpc", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./acp-jsonrpc")>();
   return {
     ...actual,
-    createAcpClient: vi.fn((_t: unknown, cb: AcpClientCallbacks) => {
-      captured = cb;
-      return fakeClient;
-    }),
+    createAcpClient: vi.fn(
+      (
+        _t: unknown,
+        cb: AcpClientCallbacks,
+        opts?: { mcpServers?: () => unknown[] },
+      ) => {
+        captured = cb;
+        capturedOptions = opts;
+        return fakeClient;
+      },
+    ),
   };
 });
 
@@ -215,6 +242,11 @@ beforeEach(() => {
   fakeClient.setMode.mockReset().mockResolvedValue(undefined);
   fakeClient.setModel.mockReset().mockResolvedValue(undefined);
   fakeClient.dispose.mockReset();
+  mcpBinding = { url: "http://127.0.0.1:5/mcp", token: "tok" };
+  mcpBind.mockClear();
+  mcpRelease.mockClear();
+  registeredConnection = undefined;
+  capturedOptions = undefined;
 });
 
 describe("connect() gating", () => {
@@ -3611,5 +3643,60 @@ describe("subagent session routing", () => {
       e.message.includes("routing subagent frames"),
     );
     expect(logs).toHaveLength(1);
+  });
+});
+
+// RFC 0070 phase 1 / ADR 0061. Silo hands a verified agent its own MCP tools,
+// and gates each call itself — three of the five agents that support
+// `mcpServers` ask nothing of their own before calling one, so without this a
+// Silo tool would run with nobody consulted.
+describe("Silo-owned agent tools (RFC 0070)", () => {
+  it("offers the endpoint to a verified agent", async () => {
+    await service.connect("claude-chat");
+    expect(mcpBind).toHaveBeenCalledTimes(1);
+    // The id is Silo's own, never the ACP session id: the token has to exist
+    // in the request that mints that id.
+    expect(mcpBind.mock.calls[0][0]).not.toBe("s1");
+    expect(capturedOptions?.mcpServers?.()).toEqual([
+      {
+        type: "http",
+        name: "silo",
+        url: "http://127.0.0.1:5/mcp",
+        headers: [{ name: "Authorization", value: "Bearer tok" }],
+      },
+    ]);
+  });
+
+  // R7. A dead endpoint must look like the app did before this feature, not
+  // like an agent that needs signing in.
+  it("starts the session with no servers when the endpoint is unavailable", async () => {
+    mcpBinding = null;
+    const handle = await service.connect("claude-chat");
+    expect(handle.id).toBe("chat:s1");
+    expect(capturedOptions?.mcpServers?.()).toEqual([]);
+  });
+
+  it("offers nothing to an agent whose support is unverified", async () => {
+    replaceAgentProfiles([
+      {
+        id: "pi-chat",
+        label: "pi (chat)",
+        launch: { interface: "chat", command: "npx", args: ["pi-acp"] },
+        assumedAgentId: "pi",
+      },
+    ]);
+    await service.connect("pi-chat");
+    expect(mcpBind).not.toHaveBeenCalled();
+    expect(capturedOptions?.mcpServers?.()).toEqual([]);
+  });
+
+  // The token is revoked on teardown, so a frame that arrives after a session
+  // goes away is served no tools (RFC 0070 R3).
+  it("revokes the token when the session is disposed", async () => {
+    const handle = await service.connect("claude-chat");
+    handle.dispose();
+    expect(mcpRelease).toHaveBeenCalledTimes(1);
+    // And stops offering servers, so a reconnect cannot resend a dead token.
+    expect(capturedOptions?.mcpServers?.()).toEqual([]);
   });
 });
