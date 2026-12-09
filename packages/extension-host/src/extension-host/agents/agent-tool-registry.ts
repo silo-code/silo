@@ -28,6 +28,8 @@
  * ADR 0061**, not a line to add to the array below.
  */
 
+import { RENDER_UI_PALETTE } from "./render-ui-palette.generated";
+
 /** JSON Schema for a tool's arguments, as MCP's `inputSchema`. */
 export type AgentToolInputSchema = Readonly<Record<string, unknown>>;
 
@@ -111,6 +113,38 @@ export const ECHO_TOOL: AgentTool = {
 const OPENUI_FENCE = "openui-lang";
 
 /**
+ * `render_ui_help` — the component palette, pulled rather than pushed.
+ *
+ * **Why a second tool instead of teaching up front.** The vocabulary is ~4,000
+ * tokens. As a session primer it is paid whether or not the agent ever draws
+ * anything; in `render_ui`'s own description it is paid on *every* turn. As a
+ * tool result it is paid **once, by an agent that has already decided it wants
+ * a visual** — which is the only time it is worth anything. It also means Silo
+ * needs no channel into the agent's prompt at all, so this works on every
+ * agent that honours `mcpServers`, not just the one that honours
+ * `_meta.systemPrompt`.
+ *
+ * **The open question this exists to answer:** models routinely ignore "call X
+ * first". If agents reliably read this before calling `render_ui`, the whole
+ * primer path can go. If they do not, `render_ui` needs a nudge — refusing a
+ * first call on a connection that has not read the palette, which wants the
+ * caller context phase 2a is already planning to pass to `run`.
+ */
+export const RENDER_UI_HELP_TOOL: AgentTool = {
+  name: "render_ui_help",
+  title: "How to write a UI block",
+  description:
+    "Returns the component palette and syntax for `render_ui` — the " +
+    "available components, their arguments, and the rules for composing " +
+    "them. Call this once before your first `render_ui` call in a session. " +
+    "Takes no arguments.",
+  inputSchema: { type: "object", properties: {} },
+  run() {
+    return RENDER_UI_PALETTE;
+  },
+};
+
+/**
  * `render_ui` — the agent's channel for putting a rich visual block in the
  * transcript (RFC 0067), as a Silo tool rather than a tagged fence.
  *
@@ -159,16 +193,19 @@ export const RENDER_UI_TOOL: AgentTool = {
     "Renders a rich visual block in the Silo chat transcript — charts, " +
     "metrics, tables, status lists, forms — from OpenUI Lang source. Use it " +
     "when a visual communicates better than prose; most replies need no " +
-    "block. Pass the same OpenUI Lang you would put in an `openui-lang` " +
-    "fenced block. Do not use it for code, diffs, logs or file contents: " +
-    "those belong in an ordinary fenced code block.",
+    "block. **Call `render_ui_help` first** if you have not already done so " +
+    "this session: it returns the component palette and syntax, and this " +
+    "tool will not guess component names for you. Do not use it for code, " +
+    "diffs, logs or file contents: those belong in an ordinary fenced code " +
+    "block.",
   inputSchema: {
     type: "object",
     properties: {
       source: {
         type: "string",
         description:
-          "OpenUI Lang source. One statement per line, starting from " +
+          "OpenUI Lang source, as described by `render_ui_help`. One " +
+          "statement per line, starting from " +
           '`root = ...` — e.g. `root = Stack([h])` / `h = Heading("Build")`.',
       },
     },
@@ -182,7 +219,8 @@ export const RENDER_UI_TOOL: AgentTool = {
       return {
         text:
           "render_ui needs a non-empty `source` string of OpenUI Lang. " +
-          "Nothing was rendered.",
+          "Nothing was rendered. Call `render_ui_help` for the component " +
+          "palette and syntax.",
         isError: true,
       };
     }
@@ -205,7 +243,8 @@ export function agentToolsFor(isDev: boolean): AgentTool[] {
   // `render_ui` ships in every build: it is the phase-1 endpoint's reason to
   // exist (RFC 0070 §Status). `silo_echo` stays dev-only — a tool that does
   // nothing still competes for discovery behind Claude's `ToolSearch`.
-  return isDev ? [RENDER_UI_TOOL, ECHO_TOOL] : [RENDER_UI_TOOL];
+  const tools = [RENDER_UI_TOOL, RENDER_UI_HELP_TOOL];
+  return isDev ? [...tools, ECHO_TOOL] : tools;
 }
 
 /** The registry this build actually serves. */

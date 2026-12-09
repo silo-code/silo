@@ -34,10 +34,31 @@ const RULES = [
   'A container\'s children are a list: write `Section("Images", [grid])`. A lone child without brackets is accepted, but the brackets are the habit to keep.',
 ];
 
-export function openUiPrimer(library: Library = openUiLibrary): string {
+/**
+ * The same palette, reached a different way. The fence route needs the agent
+ * primed before it writes a reply; the tool route lets it *ask* — so the
+ * wording has to send it to `render_ui` rather than to a fenced block, and
+ * can drop "optional, most replies need none" because the agent only reads
+ * this once it has already decided it wants a visual.
+ */
+const TOOL_PREAMBLE = `# Rich visuals — the component palette
+
+You asked how to draw a visual block in Silo. Build one out of the components
+below and pass it to the \`render_ui\` tool as its \`source\`; do not paste it
+into your reply as a fenced block, and do not call \`render_ui\` with anything
+but the syntax described here. You only need to read this once per session —
+after this, call \`render_ui\` directly.`;
+
+/** How the agent will deliver the block it writes. */
+export type OpenUiPrimerTransport = "fence" | "tool";
+
+export function openUiPrimer(
+  library: Library = openUiLibrary,
+  transport: OpenUiPrimerTransport = "fence",
+): string {
   return library.prompt({
     inlineMode: true,
-    preamble: PREAMBLE,
+    preamble: transport === "tool" ? TOOL_PREAMBLE : PREAMBLE,
     additionalRules: RULES,
   });
 }

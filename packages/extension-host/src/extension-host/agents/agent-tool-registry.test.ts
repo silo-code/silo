@@ -4,12 +4,14 @@ import {
   agentToolsFor,
   ECHO_TOOL,
   RENDER_UI_TOOL,
+  RENDER_UI_HELP_TOOL,
 } from "./agent-tool-registry";
 
 describe("agentToolsFor (RFC 0070 R9)", () => {
   it("serves render_ui and the echo tool in a development build", () => {
     expect(agentToolsFor(true).map((t) => t.name)).toEqual([
       "render_ui",
+      "render_ui_help",
       "silo_echo",
     ]);
   });
@@ -19,7 +21,10 @@ describe("agentToolsFor (RFC 0070 R9)", () => {
   // "serves nothing in a release build" invariant, which held only while the
   // registry had nothing real in it.
   it("serves render_ui in a release build", () => {
-    expect(agentToolsFor(false).map((t) => t.name)).toEqual(["render_ui"]);
+    expect(agentToolsFor(false).map((t) => t.name)).toEqual([
+      "render_ui",
+      "render_ui_help",
+    ]);
   });
 
   // A junk tool is not free: an MCP tool arrives behind Claude's ToolSearch,
@@ -177,5 +182,52 @@ describe("RENDER_UI_TOOL (RFC 0067)", () => {
     expect(text({ source: "not openui at all" })).toContain(
       "not openui at all",
     );
+  });
+});
+
+describe("RENDER_UI_HELP_TOOL (RFC 0067)", () => {
+  const palette = RENDER_UI_HELP_TOOL.run({}) as string;
+
+  it("takes no arguments, so there is nothing for a model to get wrong", () => {
+    expect(RENDER_UI_HELP_TOOL.inputSchema).toMatchObject({
+      type: "object",
+      properties: {},
+    });
+    expect(RENDER_UI_HELP_TOOL.inputSchema).not.toHaveProperty("required");
+  });
+
+  it("returns the palette regardless of what it is handed", () => {
+    // The model is not a schema validator; a no-arg tool still gets arguments.
+    expect(RENDER_UI_HELP_TOOL.run({ junk: 1 })).toBe(palette);
+  });
+
+  // The point of the tool: the vocabulary is pulled once by an agent that has
+  // decided it wants a visual, not pushed into every session or every turn.
+  it("carries the component palette, not a pointer to it", () => {
+    for (const component of ["Heading", "Metric", "Table", "BarChart", "Form"])
+      expect(palette).toContain(component);
+    expect(palette.length).toBeGreaterThan(5000);
+  });
+
+  // It must send the agent to the tool, not to a fenced block — this text is
+  // generated with the "tool" transport for exactly that reason.
+  it("directs the agent to render_ui rather than to a fence", () => {
+    expect(palette).toContain("render_ui");
+    expect(palette).toContain("do not paste it");
+  });
+
+  it("returns synchronously and is never an error", () => {
+    const r = RENDER_UI_HELP_TOOL.run({});
+    expect(r).not.toBeInstanceOf(Promise);
+    expect(typeof r).toBe("string");
+  });
+
+  // render_ui cannot validate source, so its only lever on a wrong call is to
+  // name the tool that explains the syntax.
+  it("is named by render_ui, in both its description and its failure", () => {
+    expect(RENDER_UI_TOOL.description).toContain("render_ui_help");
+    const failure = RENDER_UI_TOOL.run({});
+    expect(failure).toMatchObject({ isError: true });
+    expect((failure as { text: string }).text).toContain("render_ui_help");
   });
 });
