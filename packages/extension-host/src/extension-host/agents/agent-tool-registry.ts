@@ -1,11 +1,14 @@
 /**
  * The tools Silo offers its Chat agents over MCP (RFC 0070 phase 1).
  *
- * **Phase 1 ships no tool of consequence, on purpose.** The motivating
- * consumer is `render_ui` (RFC 0067), which needs the endpoint and none of the
- * session machinery; `handoff` and `spawn_thread` are phase 2. What is here is
- * one echo tool whose only job is proving the path end to end — agent sees it,
- * agent calls it, the answer comes back.
+ * Two tools, on different terms:
+ *
+ * - **`render_ui`** (RFC 0067) — the reason the endpoint exists. Ships in
+ *   **every** build. See {@link RENDER_UI_TOOL}.
+ * - **`silo_echo`** — the proof of path, kept because it is the one tool that
+ *   can answer "is Silo's tool channel working at all". **Development builds
+ *   only:** a junk tool is not free, since an MCP tool arrives behind Claude's
+ *   `ToolSearch` and competes for discovery with the user's own MCP servers.
  *
  * **A Silo tool asks for no special privilege.** It appears in the agent's tool
  * list and is governed by the **agent's own** permission model, like every
@@ -18,15 +21,11 @@
  *
  * The gap that accepts, so it is not rediscovered here: claude and copilot do
  * ask per call for an MCP tool, but **codex, cursor and opencode ask nothing at
- * all**. Adding a tool that spends tokens or writes files is therefore a
- * decision to take on the record in ADR 0061, not a line to add to the array
- * below.
- *
- * **It is registered in development builds only.** A junk tool is not free: an
- * MCP tool arrives behind Claude's `ToolSearch`, so it competes for discovery
- * with the user's own MCP servers, for a tool that does nothing. A release build
- * therefore binds the endpoint, authenticates, and answers `tools/list` with an
- * empty list until phase 2 gives it something real to say.
+ * all**. `render_ui` is judged acceptable on those terms because its whole
+ * effect is a block in the transcript the agent is already writing prose into
+ * — it spends no tokens of the user's and touches no file. **A tool that
+ * spends tokens or writes files remains a decision to take on the record in
+ * ADR 0061**, not a line to add to the array below.
  */
 
 /** JSON Schema for a tool's arguments, as MCP's `inputSchema`. */
@@ -34,6 +33,15 @@ export type AgentToolInputSchema = Readonly<Record<string, unknown>>;
 
 /** Arguments as they arrive from the model — unvalidated by construction. */
 export type AgentToolArgs = Readonly<Record<string, unknown>>;
+
+/**
+ * What a tool hands back. A bare string is success; the object form is how a
+ * tool reports a failure it handled itself, which MCP sends as a result
+ * carrying `isError` rather than as a transport error.
+ */
+export type AgentToolResult =
+  | string
+  | { readonly text: string; readonly isError: boolean };
 
 export interface AgentTool {
   /** The MCP tool name. Agents namespace it per vendor (`mcp__silo__echo`,
@@ -50,8 +58,16 @@ export interface AgentTool {
    * that progress notifications do not reset, and the agent then retries the
    * call once or twice — so slow work must be started and reported later
    * (phase 2's delivery queue), never awaited here.
+   *
+   * **Report a failure, do not throw it.** Return
+   * `{ text, isError: true }` — MCP carries a tool failure as a *result* the
+   * model can read and move on from, where a JSON-RPC error makes it retry
+   * (see `mcp-protocol.ts`). A bare string is the success case, so the two
+   * never get confused. Throwing still lands on `isError` because the protocol
+   * catches it, but the model then reads a prefixed exception message instead
+   * of a sentence written for it.
    */
-  run(args: AgentToolArgs): Promise<string> | string;
+  run(args: AgentToolArgs): Promise<AgentToolResult> | AgentToolResult;
 }
 
 /** A string argument, or `undefined` for anything else. The model is not a
@@ -87,13 +103,109 @@ export const ECHO_TOOL: AgentTool = {
 };
 
 /**
+ * The fence an OpenUI block travels in (RFC 0067). Kept as a literal here
+ * rather than imported: the renderer and its parser live in
+ * `@silo-code/extensions-silo`, which the host does not and must not depend
+ * on. See {@link RENDER_UI_TOOL} on why that makes this tool a pipe.
+ */
+const OPENUI_FENCE = "openui-lang";
+
+/**
+ * `render_ui` — the agent's channel for putting a rich visual block in the
+ * transcript (RFC 0067), as a Silo tool rather than a tagged fence.
+ *
+ * **Why a tool at all, when the fence already works.** The fence route needs
+ * the agent to have been *taught* the component vocabulary, and Silo's only
+ * channels for that are `_meta.systemPrompt` — verified on **claude alone** —
+ * or a preamble bolted onto the user's first prompt. A tool is offered by the
+ * protocol to every agent that honours `mcpServers`, which is five of six in
+ * the catalog. It also makes "render this" an explicit call instead of a hope
+ * that the model tagged its fence correctly.
+ *
+ * **This tool is transport, not teaching.** The syntax primer stays where it
+ * is; the description below only has to say *that* the channel exists and what
+ * to put through it. Moving ~3,700 tokens of component vocabulary into a tool
+ * description would pay it on every turn rather than once per session, which
+ * is worse, not better.
+ *
+ * **It is a pipe, and deliberately cannot validate.** The parser, the
+ * component library and the renderer are all in
+ * `@silo-code/extensions-silo`, which the host must not import (`AGENTS.md`,
+ * "Architecture boundaries") — and should not, since the host has no business
+ * knowing the OpenUI language. So `source` is opaque here; `OpenUiBlock`
+ * already re-parses on every streamed chunk and renders what it has, so a
+ * malformed block degrades in the one place that can explain it. The only
+ * failure this tool can detect is a missing or empty argument.
+ *
+ * **How it reaches the screen, and the limit of that.** The returned text is
+ * the tool's output, and the transcript renders tool output through
+ * `TranscriptMarkdown` whenever it contains a fence — which hands this one to
+ * the OpenUI renderer. So the block appears with no new plumbing, but it
+ * appears **inside the tool call's Output section**, not inline in the reply
+ * the way a fence does. That is enough to prove the MCP route end to end and
+ * is not the final shape: a first-class transcript entry needs a push channel
+ * from the host into the panel, which does not exist yet.
+ *
+ * **One string serves two readers, and that is the cost.** The same text is
+ * what the user sees rendered *and* what goes back into the model's context —
+ * so the model reads its own source back, roughly doubling that block's tokens
+ * for one turn. Acceptable to prove the path; the push channel above is what
+ * actually separates the two audiences.
+ */
+export const RENDER_UI_TOOL: AgentTool = {
+  name: "render_ui",
+  title: "Render a UI block",
+  description:
+    "Renders a rich visual block in the Silo chat transcript — charts, " +
+    "metrics, tables, status lists, forms — from OpenUI Lang source. Use it " +
+    "when a visual communicates better than prose; most replies need no " +
+    "block. Pass the same OpenUI Lang you would put in an `openui-lang` " +
+    "fenced block. Do not use it for code, diffs, logs or file contents: " +
+    "those belong in an ordinary fenced code block.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      source: {
+        type: "string",
+        description:
+          "OpenUI Lang source. One statement per line, starting from " +
+          '`root = ...` — e.g. `root = Stack([h])` / `h = Heading("Build")`.',
+      },
+    },
+    required: ["source"],
+  },
+  run(args) {
+    const source = str(args.source)?.trim();
+    if (!source) {
+      // A result the model can act on, not an exception: it is told exactly
+      // what was wrong and can call again in the same turn.
+      return {
+        text:
+          "render_ui needs a non-empty `source` string of OpenUI Lang. " +
+          "Nothing was rendered.",
+        isError: true,
+      };
+    }
+    // Already-fenced source would nest a fence inside a fence and render as a
+    // code block instead of a visual — a silent, puzzling failure, so take it.
+    const body = source.startsWith("```")
+      ? source.replace(/^```[^\n]*\n?/, "").replace(/\n?```$/, "")
+      : source;
+    return `\`\`\`${OPENUI_FENCE}\n${body}\n\`\`\``;
+  },
+};
+
+/**
  * Which tools exist.
  *
  * Takes the dev flag rather than reading `import.meta.env` so the release
  * behaviour — an empty registry — is a unit test rather than an assumption.
  */
 export function agentToolsFor(isDev: boolean): AgentTool[] {
-  return isDev ? [ECHO_TOOL] : [];
+  // `render_ui` ships in every build: it is the phase-1 endpoint's reason to
+  // exist (RFC 0070 §Status). `silo_echo` stays dev-only — a tool that does
+  // nothing still competes for discovery behind Claude's `ToolSearch`.
+  return isDev ? [RENDER_UI_TOOL, ECHO_TOOL] : [RENDER_UI_TOOL];
 }
 
 /** The registry this build actually serves. */

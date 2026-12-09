@@ -169,9 +169,13 @@ async function handleToolCall(
   }
 
   try {
-    const text = await tool.run(args);
-    deps.log?.(`${tool.name}: ok`);
-    return toolResult(id, text, false);
+    const result = await tool.run(args);
+    // A bare string is success; the object form is a tool reporting its own
+    // failure, which is a result with `isError` rather than a thrown error.
+    const text = typeof result === "string" ? result : result.text;
+    const isError = typeof result === "string" ? false : result.isError;
+    deps.log?.(`${tool.name}: ${isError ? "reported an error" : "ok"}`);
+    return toolResult(id, text, isError);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     deps.log?.(`${tool.name}: threw: ${message}`);
