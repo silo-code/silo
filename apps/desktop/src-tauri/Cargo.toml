@@ -14,7 +14,7 @@ edition = "2021"
 # Dev-only automation RPC server (see src/commands/automation.rs). Compiled in
 # by `npm run app:dev`; never enabled for release builds. Even when compiled it
 # stays inert at runtime unless SILO_AUTOMATION=1.
-automation = ["dep:tiny_http", "dep:xcap", "dep:base64"]
+automation = ["dep:xcap", "dep:base64"]
 
 [lib]
 # The `_lib` suffix may seem redundant but it is necessary
@@ -60,8 +60,13 @@ dirs = "5"
 # hand-rolled `windows-sys` pipe because the Windows arm needs an owner-only
 # SECURITY_DESCRIPTOR, which is the wrong thing to hand-roll.
 interprocess = "2"
-# Optional: only pulled in by the dev-only `automation` feature.
-tiny_http = { version = "0.12", optional = true }
+# Loopback HTTP, for two listeners: the dev-only automation RPC
+# (`commands/automation.rs`, ADR 0012) and the agent MCP endpoint
+# (`commands/agent_mcp.rs`, ADR 0061). The latter ships in every build — an
+# agent's MCP client speaks HTTP or stdio and nothing else, so the Control
+# API's OS-gated socket is not reachable by one — which is why this is a
+# normal dependency rather than one the `automation` feature pulls in.
+tiny_http = "0.12"
 # Window capture for the dev-only `screenshot` automation op.
 xcap = { version = "0.9", optional = true }
 base64 = { version = "0.22", optional = true }

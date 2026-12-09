@@ -47,6 +47,12 @@ import { agentsChannel } from "./agents-channel";
 import { createAcpTransport } from "./acp-transport";
 import { agentById, configDirEnvVarForAgent } from "./agent-catalog";
 import {
+  bindAgentMcp,
+  registerAgentMcpConnection,
+  releaseAgentMcp,
+} from "./mcp-endpoint";
+import { buildMcpServers, type AgentMcpBinding } from "./mcp-session-binding";
+import {
   AcpRpcError,
   capabilityEnabled,
   createAcpClient,
@@ -118,6 +124,14 @@ import { sessionConfigToApply } from "./profile-session-config";
  *  process regardless (RFC 0042: "call session/close, then kill the
  *  process" — but a hung close must never leak the child). */
 const SESSION_CLOSE_TIMEOUT_MS = 2000;
+
+/**
+ * Makes each connection's MCP id unique (RFC 0070). A session handle can be
+ * torn down and rebuilt under the **same** `infoId` — a profile switch, a
+ * session reset — and reusing the id would let the outgoing handle's
+ * `releaseAgentMcp` revoke the incoming one's token.
+ */
+let mcpConnectionSeq = 0;
 
 const TEXT_KINDS = new Set([
   "agent_message_chunk",
@@ -1274,6 +1288,36 @@ export function createAgentSessionsService(
       // The value the child is actually running with, reported by the spawn.
       let effectiveConfigDir: string | undefined = pinnedConfigDir;
 
+      // --- Silo's own MCP tools (RFC 0070 phase 1, ADR 0061) ---------------
+      // Offered only to an agent the catalog records as **verified** — one a
+      // probe watched actually call a Silo-supplied tool. An unverified agent
+      // (and every agent with no `acpLaunch`) is sent `mcpServers: []`, which
+      // is byte-identical to what every agent got before this existed. The
+      // capability is deliberately *not* negotiated: `mcpCapabilities`
+      // advertises only the extra transports and is wrong in both directions
+      // (see `AgentAcpLaunch.mcpServers`).
+      const mcpSupported =
+        (assumedAgentId
+          ? agentById(assumedAgentId)?.acpLaunch?.mcpServers
+          : undefined) === "verified";
+      // Our own handle on this connection, not the ACP session id: the token
+      // has to exist in the request that *mints* that id, and `session/load`
+      // may hand back a different one. The sequence leads so the id is never
+      // ambiguous when `infoId` is still a placeholder — a fresh session binds
+      // before it has one.
+      const mcpConnectionId = `mcp:${++mcpConnectionSeq}:${infoId || "new"}`;
+      let mcpBinding: AgentMcpBinding | null = null;
+      let mcpRegistration: { dispose: () => void } | null = null;
+      if (mcpSupported) {
+        // Resolves `null` on any failure rather than throwing — an endpoint
+        // problem must never surface as a failed `session/new`, which is how
+        // Silo reports that an agent needs signing in.
+        mcpBinding = await bindAgentMcp(mcpConnectionId);
+        if (mcpBinding) {
+          mcpRegistration = registerAgentMcpConnection(mcpConnectionId);
+        }
+      }
+
       function newClient(): AcpClient {
         return createAcpClient(
           createAcpTransport({
@@ -1290,6 +1334,10 @@ export function createAgentSessionsService(
             onStderr: (line) => agentsChannel.debug(`[${label}] ${line}`),
           }),
           callbacks,
+          // Read per call, never captured: `session/load` must re-send the
+          // token that is live *then*, and Claude's adapter drops the servers
+          // entirely unless they are re-supplied.
+          { mcpServers: () => buildMcpServers(mcpBinding) },
         );
       }
 
@@ -1983,6 +2031,11 @@ export function createAgentSessionsService(
           const stranded = [...pendingElicitations.values()];
           pendingElicitations.clear();
           for (const p of stranded) p.interrupt();
+          // Revoke the endpoint token so no later frame can arrive on this
+          // connection at all (RFC 0070).
+          mcpRegistration?.dispose();
+          mcpBinding = null;
+          void releaseAgentMcp(mcpConnectionId);
           const writer = journalWriter;
           const writerId = journalWriterId;
           // Deliberately *not* `releaseJournalWriter()` here. The invariant

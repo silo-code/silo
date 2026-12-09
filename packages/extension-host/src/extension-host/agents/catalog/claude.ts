@@ -39,6 +39,7 @@ export function buildClaudeAgentDefinition(
       kind: "adapter",
       package: "@agentclientprotocol/claude-agent-acp",
       version: "0.75.1",
+      mcpServers: "verified",
       env: {
         // Claude Code turns its `Artifact` tool off whenever something else
         // hosts it — the Agent SDK, `-p`, an MCP server — and the ACP adapter
@@ -121,7 +122,15 @@ export function buildClaudeAgentDefinition(
       "spawned agent's tools with and without the variable: `Artifact` is " +
       "present only with it. Being undocumented, this is the entry's most " +
       "fragile dependency — when it breaks, artifacts go quietly missing " +
-      "rather than erroring, so re-run that tool-list check on an audit.",
+      "rather than erroring, so re-run that tool-list check on an audit. " +
+      "MCP recon (2026-12-07): a populated `mcpServers` on " +
+      "`session/new` is honoured and the agent CALLED a Silo-supplied " +
+      "tool, over stdio and streamable HTTP alike, which is what " +
+      "the `acpLaunch.mcpServers` fact records. `session/load` " +
+      "DROPS the servers unless they are re-supplied (the same " +
+      "session answered NO_TOOL after one load with `[]`), and the " +
+      "tool arrives behind `ToolSearch` rather than in the first " +
+      "tools list.",
     upstreamRefs: [
       "https://docs.claude.com/en/docs/claude-code/hooks",
       "https://docs.claude.com/en/docs/claude-code/settings",

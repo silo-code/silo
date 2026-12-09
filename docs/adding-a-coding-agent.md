@@ -139,6 +139,37 @@ the same over ACP as it does in its own TUI
   error, so the audit has to re-run the tool-list check rather than trust the
   entry.
 
+**Silo's own tools (`acpLaunch.mcpServers`)** — whether this agent can be
+handed tools Silo owns (RFC 0070, ADR 0061)
+
+- Silo offers its agents tools over MCP, through the `mcpServers` parameter on
+  `session/new`. Set `mcpServers: "verified"` **only** if you have watched this
+  agent connect to a Silo-supplied MCP server and _call a tool on it_. Leave it
+  undefined otherwise, which means "no Silo tools" and is exactly how every
+  agent behaved before the field existed.
+- **The bar is a tool call, not an accepted parameter.** pi accepts a populated
+  `mcpServers` without erroring and never spawns the server. The failure is
+  completely silent — `session/new` succeeds, nothing logs, and the model just
+  reports no such tool. An agent that would do that must get **no** tool rather
+  than a tool that does nothing.
+- **Do not read `agentCapabilities.mcpCapabilities` to answer this.** It
+  advertises only the _extra_ transports (`http`, `sse`), so stdio — the
+  baseline everything supports — is unlisted everywhere, and pi advertises both
+  extras as unsupported while also ignoring stdio. It is wrong in both
+  directions, which is the whole reason this is a catalog fact.
+- How to check: spawn the agent over ACP, pass a populated `mcpServers`
+  pointing at a tiny server that logs every inbound frame, and prompt the agent
+  to use the tool. A server that logs `initialize` + `tools/list` + `tools/call`
+  is a pass; one that is never spawned at all is not.
+- Two traps the catalog records per agent rather than globally, both of which
+  look identical to "the tool is missing": a **stdio** entry without
+  `type: "stdio"` is silently dropped by Copilot, and Claude's adapter **drops
+  the servers on `session/load`** unless they are re-supplied.
+- Note what this field does _not_ gate: whether the agent asks permission
+  first. Codex, Cursor and OpenCode issue no `session/request_permission` at
+  all for an MCP tool call, so Silo gates these calls itself regardless of the
+  agent (ADR 0061).
+
 **Opening prompt (`promptDelivery`)** — for Agent Profiles (RFC 0033 phase 3)
 
 - How does the agent take an **opening prompt** on its launch line? Positional
@@ -374,6 +405,9 @@ The catalog can't reach these; grep for an existing agent's name to find them al
       anything from a non-interactive host? Proven by listing the spawned
       agent's tools, and any undocumented variable named as a fragility in
       `contract`
+- [ ] `acpLaunch.mcpServers` answered deliberately — `"verified"` only if you
+      watched the agent **call** a Silo-supplied MCP tool, never from
+      `mcpCapabilities`; else left undefined with the reason in `contract`
 - [ ] Unit tests: catalog integrity, detector goldens, resume command
 - [ ] `agent-sessions.md` section + matching `docsUrl` anchor
 - [ ] Website / docs "works with" lists and icon

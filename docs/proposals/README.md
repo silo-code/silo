@@ -159,4 +159,4 @@ don't get a proposal at all — see below.
 | [0067](./0067-generative-ui-chat-blocks.md)                   | Rich UI blocks in the Chat transcript (generative UI)              | 2026-12-03 | draft       |
 | [0068](./0068-a-single-link-context-menu-surface.md)          | One `link` context-menu surface, not one per host                  | 2026-12-04 | implemented |
 | [0069](./0069-webview-page-actions.md)                        | A return channel from an embedded page, and `openChat()`           | 2026-12-07 | draft       |
-| [0070](./0070-silo-owned-agent-tools.md)                      | Silo-owned agent tools — handoff now, spawned threads later        | 2026-12-07 | draft       |
+| [0070](./0070-silo-owned-agent-tools/proposal.md)             | Silo-owned agent tools — handoff now, spawned threads later        | 2026-12-07 | accepted    |

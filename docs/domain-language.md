@@ -1284,6 +1284,39 @@ session.
 _Avoid_: Terminal id (a different, always-present identifier), Agent id
 (prefer Catalog Agent id, e.g. `"claude"`, for the stable catalog key)
 
+**Agent Tool** (RFC 0070, ADR 0061):
+A tool **Silo** offers an agent, as opposed to one the agent brought with it.
+Named `silo_*` and served over MCP from the **Agent MCP Endpoint** below. The
+distinction that matters: the agent's own tools act on the world (files,
+commands), while an Agent Tool acts on **Silo** — opening a tab, seeding a
+session, rendering a block. Note the direction of the arrow: the agent is the
+_caller_ here, which is the opposite of every other `ctx`-shaped capability in
+this glossary.
+_Avoid_: MCP tool (ambiguous — the user's own MCP servers also serve those);
+"Silo's tools" for the design-system kit (that is the **Kit**, under Platform
+Architecture)
+
+**Agent MCP Endpoint**:
+The loopback HTTP server Silo runs so a Chat session's agent can call an Agent
+Tool. One per app, ephemeral port, with a **per-connection token** handed to
+exactly one agent process in its `mcpServers` entry. The protocol is terminated
+in the Host, not in Rust, because an Agent Tool's whole purpose is reaching
+host state.
+_Avoid_: MCP server (reserve for a server the _user_ configured, which Silo
+consumes rather than serves); tool server
+
+**Tool Gate**:
+Silo's own consent step before an Agent Tool runs, declared per tool and
+**failing closed**. It exists because consent cannot be delegated to the agent:
+three of the five agents that support `mcpServers` issue no
+`session/request_permission` at all for an MCP tool call. It reuses the same
+permission surface an agent's own request is rendered on, so the asymmetry is
+worth stating — an agent's permission request is _not_ a safety boundary (it
+routes through only if the agent chooses to), while a Tool Gate is the only
+thing that can start the call.
+_Avoid_: Permission request (that is the agent asking Silo — the other
+direction); approval prompt
+
 ### File Links
 
 **Link Span**:

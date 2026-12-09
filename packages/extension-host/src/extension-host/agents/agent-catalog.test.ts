@@ -1102,14 +1102,17 @@ describe("acpLaunch (RFC 0038 §5h)", () => {
     expect(agentById("cursor")?.acpLaunch).toEqual({
       kind: "builtin",
       args: ["acp"],
+      mcpServers: "verified",
     });
     expect(agentById("opencode")?.acpLaunch).toEqual({
       kind: "builtin",
       args: ["acp"],
+      mcpServers: "verified",
     });
     expect(agentById("copilot")?.acpLaunch).toEqual({
       kind: "builtin",
       args: ["--acp"],
+      mcpServers: "verified",
     });
   });
 
@@ -1126,6 +1129,7 @@ describe("acpLaunch (RFC 0038 §5h)", () => {
       kind: "adapter",
       package: "@agentclientprotocol/codex-acp",
       version: "1.10.0",
+      mcpServers: "verified",
     });
     expect(agentById("pi")?.acpLaunch).toEqual({
       kind: "adapter",
@@ -1165,6 +1169,53 @@ describe("acpLaunch (RFC 0038 §5h)", () => {
   it("is undefined for agents with no ACP path", () => {
     expect(agentById("grok")?.acpLaunch).toBeUndefined();
     expect(agentById("omp")?.acpLaunch).toBeUndefined();
+  });
+});
+
+// RFC 0070 / ADR 0061. The field decides whether an agent is offered Silo's own
+// MCP tools at all, and both ways of getting it wrong are silent: an agent that
+// drops `mcpServers` reports "no such tool" with nothing logged, and an agent
+// wrongly left out simply never sees a tool nobody notices is missing.
+describe("acpLaunch.mcpServers (RFC 0070)", () => {
+  it("is verified for exactly the five agents the probe saw call a tool", () => {
+    const verified = AGENT_CATALOG.filter(
+      (a) => a.acpLaunch?.mcpServers === "verified",
+    ).map((a) => a.id);
+    expect(verified.sort()).toEqual([
+      "claude",
+      "codex",
+      "copilot",
+      "cursor",
+      "opencode",
+    ]);
+  });
+
+  // pi accepted a populated `mcpServers` without erroring and never spawned the
+  // server — but its turns die in its own model layer on the probe machine, so
+  // nothing was proven either way. `unresolved` must read as "no tools", never
+  // as "tools that quietly do nothing".
+  it("is unset for pi, whose support is unresolved rather than absent", () => {
+    expect(agentById("pi")?.acpLaunch?.mcpServers).toBeUndefined();
+  });
+
+  it("is unset for every agent with no ACP path at all", () => {
+    for (const agent of AGENT_CATALOG) {
+      if (agent.acpLaunch) continue;
+      expect(
+        agent.acpLaunch?.mcpServers,
+        `${agent.id} has no ACP path and so cannot be verified`,
+      ).toBeUndefined();
+    }
+  });
+
+  // The one value is a literal, not a boolean, so "we ran it and watched a tool
+  // call" cannot be confused with "it looked supported".
+  it("admits no value other than the one the probe can establish", () => {
+    for (const agent of AGENT_CATALOG) {
+      const value = agent.acpLaunch?.mcpServers;
+      if (value === undefined) continue;
+      expect(value, `${agent.id}`).toBe("verified");
+    }
   });
 });
 
