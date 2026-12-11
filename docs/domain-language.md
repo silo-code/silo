@@ -1333,6 +1333,28 @@ _Avoid_: Delegation, subagent, spawn (those are the Spawned Thread, which
 prompts a model unattended); "transfer" (that is RFC 0060's session transfer, a
 different thing)
 
+**Prompt Macro** (RFC 0070 phase 2a):
+A composer `/`-command that **expands into the user's turn and is sent**, rather
+than being answered by the panel. `/handoff` is the first and so far only one:
+it expands into an instruction to summarize the work in hand and call the
+`silo_handoff` **Agent Tool**, with anything the user typed after the name
+riding along as their own instructions.
+The contrast is with a **Reserved Command** — `/clear`, `/resume` — which the
+panel answers itself and the agent never sees. A macro exists where Silo knows
+_that_ something should happen but cannot write the payload: only the model can
+summarize the conversation it is in. Its expansion **leads with the line the
+user typed**, which is what lets a transcript bubble fold it back to that line
+even after a journal replay, with nothing extra persisted.
+Because a macro is _sent_, it lives under the agent's `/` namespace as well as
+the composer's, and **its expansion may never begin with `/`** — an adapter
+dispatches on a prompt's first token and answers "Unknown command" without ever
+reaching the model. So the leading line is prefixed out of command position and
+the prefix stripped for display.
+_Avoid_: Reserved command (the agent does see a macro); "alias", "shortcut",
+"snippet" (those suggest pure text substitution with no instruction of Silo's
+own); Slash command (the umbrella term for everything in the palette, including
+the agent's own)
+
 **Rich Block** (RFC 0067):
 A visual the agent composed — chart, table, metric row, status list, form —
 rendered inline in a Chat transcript from Silo's own components, and openable

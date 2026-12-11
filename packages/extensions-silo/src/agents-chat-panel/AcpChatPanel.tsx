@@ -170,6 +170,7 @@ import {
   stepPaletteIndex,
   withReservedCommands,
 } from "./command-palette";
+import { expandHandoffMacro, withHandoffMacro } from "./handoff-macro";
 import {
   ClearSessionDialog,
   type ClearSessionChoice,
@@ -2566,7 +2567,12 @@ export function AcpChatPanel({
     setDraft("");
     setHistoryNav(NOT_NAVIGATING_HISTORY);
     setAttachments([]);
-    await deliverPrompt(text, files);
+    // `/handoff` is a **prompt macro**, not a reserved command: it expands and
+    // is *sent*, because the handoff's payload is a summary only the model can
+    // write (`handoff-macro.ts`). So it sits after the send guard rather than
+    // ahead of it like `/clear` — a macro with no live session has nothing to
+    // expand into.
+    await deliverPrompt(expandHandoffMacro(text) ?? text, files);
   }, [
     draft,
     busy,
@@ -2864,7 +2870,11 @@ export function AcpChatPanel({
   const paletteCommands =
     commandQuery !== undefined
       ? filterCommands(
-          withReservedCommands(commands, { canList }),
+          // Reserved commands and the `/handoff` macro are composed rather
+          // than merged into one list-builder: they are different kinds of
+          // thing (`handoff-macro.ts` — one is answered here, the other is
+          // sent) and only the palette treats them alike.
+          withReservedCommands(withHandoffMacro(commands), { canList }),
           commandQuery,
         )
       : [];

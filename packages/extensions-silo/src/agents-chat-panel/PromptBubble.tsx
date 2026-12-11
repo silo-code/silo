@@ -15,6 +15,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 
 import { LinkifiedText } from "./LinkifiedText";
+import { macroSummaryLine } from "./handoff-macro";
 import {
   promptIsClipped,
   promptMayOverflow,
@@ -39,7 +40,21 @@ export function PromptBubble({
   const clipRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
 
-  const candidate = promptMayOverflow(text, attachments?.length ?? 0);
+  /**
+   * A **prompt macro** expansion folds by *meaning* rather than by height
+   * (`handoff-macro.ts`): the bubble shows the `/handoff …` line the user
+   * actually typed, and **Show more** reveals the instruction Silo added
+   * underneath. Height has nothing to say about it — the expansion is only a
+   * paragraph or two, well under the clip, and clipping it would show the
+   * first twelve lines of Silo's prose instead of the user's one line.
+   *
+   * So the measurement path below is skipped entirely for one of these: the
+   * toggle always exists, and the clip attribute never goes on.
+   */
+  const macroLine = macroSummaryLine(text);
+  const candidate =
+    macroLine === undefined &&
+    promptMayOverflow(text, attachments?.length ?? 0);
 
   useLayoutEffect(() => {
     // Expanded, the clip is off: content and clip are the same height, so a
@@ -102,7 +117,9 @@ export function PromptBubble({
             definition, so the two together are the comparison. */}
         <div ref={contentRef} className="acp-chat__message-content">
           <div className="acp-chat__text">
-            <LinkifiedText text={text} />
+            <LinkifiedText
+              text={macroLine !== undefined && !expanded ? macroLine : text}
+            />
           </div>
           {attachments && attachments.length > 0 ? (
             <div className="acp-chat__attachments">
@@ -115,7 +132,7 @@ export function PromptBubble({
           ) : null}
         </div>
       </div>
-      {clipped ? (
+      {clipped || macroLine !== undefined ? (
         <button
           type="button"
           className="acp-chat__message-expand"

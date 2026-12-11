@@ -25,6 +25,7 @@
  */
 
 import { isRenderUiCall, renderUiSource } from "./openui/render-ui-call";
+import { macroSummaryLine } from "./handoff-macro";
 import type {
   AgentBackgroundTaskState,
   AgentDelegationState,
@@ -543,7 +544,11 @@ export function userPromptHistory(t: Transcript): readonly string[] {
   const texts: string[] = [];
   for (const e of t.entries) {
     if (e.type === "message" && e.role === "user" && e.text.trim().length > 0) {
-      texts.push(e.text);
+      // A **prompt macro** is recalled as what was typed, not as what was
+      // sent (`handoff-macro.ts`): ↑ exists to re-send or edit a previous
+      // prompt, and handing back the expansion gives the user a paragraph
+      // Silo wrote, which they can neither usefully edit nor recognise.
+      texts.push(macroSummaryLine(e.text) ?? e.text);
     }
   }
   const lastIndex = new Map<string, number>();

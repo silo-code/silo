@@ -84,8 +84,9 @@ you haven't sent survives a restart.
 <img class="zoomable" src="/img/guide/chat-composer.png" alt="The composer with its control row: the profile pill, Attach, Mode, Model, Effort, the Context meter, and Send" width="400" />
 
 **Slash commands and skills.** Type `/` at the start of the field for a
-palette of everything Claude offers — its own commands, your skills, and two
-that Silo adds: `/clear` and `/resume` (see [Sessions](#sessions)). Pick an
+palette of everything Claude offers — its own commands, your skills, and three
+that Silo adds: `/clear` and `/resume` (see [Sessions](#sessions)) and
+`/handoff` (see [Several chats at once](#several-chats-at-once)). Pick an
 entry with <kbd>↑</kbd>/<kbd>↓</kbd> and <kbd>Tab</kbd> or <kbd>Enter</kbd>.
 
 <img class="zoomable" src="/img/guide/chat-slash.png" alt="The slash-command palette open above the composer" width="400" />
@@ -219,6 +220,18 @@ There is no limit on Chat panels. The patterns people settle into:
   in the editor group next to it.
 - **Chat per workspace.** Every workspace keeps its own chats alive. Ask for
   something, switch projects, come back when the Navigator shows it's done.
+
+**`/handoff` splits a conversation in two.** When a chat has run long, or the
+next piece of work belongs somewhere else, type `/handoff`. The agent writes a
+prompt that brings a fresh agent up to speed — what you're doing, what's done,
+what's left, which files matter — and opens a new tab with that text **already
+in the composer**. Nothing is sent: read it, edit it, press Send when you're
+ready. The new tab starts in the same folder and on the same agent profile as
+the one you handed off from.
+
+Anything you type after the command rides along as your own instructions:
+`/handoff focus on the failing tests`, or `/handoff to Codex` to send it to a
+different agent.
 
 To see every running agent across all workspaces, open the **Agents** view in
 the Navigator — it groups sessions by **Working**, **Ready** (waiting on you),
