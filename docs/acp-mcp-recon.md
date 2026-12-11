@@ -522,7 +522,7 @@ a property of this machine, not of OpenCode.
 - MCP spec: <https://modelcontextprotocol.io> · ACP spec:
   <https://agentclientprotocol.com>
 - Silo: [`acp-recon.md`](acp-recon.md), [`acp-coverage.md`](acp-coverage.md),
-  [RFC 0070](proposals/0070-silo-owned-agent-tools/proposal.md) (what this recon is
+  [RFC 0070](proposals/0070-silo-owned-agent-tools.md) (what this recon is
   built on),
   [RFC 0038](proposals/0038-acp-agent-sessions.md) (ACP agent sessions),
   RFC 0067 (`render_ui`, generative UI chat blocks — drafted, not yet

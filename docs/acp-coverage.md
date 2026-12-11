@@ -47,7 +47,7 @@ purpose), and everything in the `v2 draft` tier (unreachable — see the end of
 Analysis). `mcpCapabilities` is also off the list, but for a different reason
 than before: `mcpServers` has been **probed, and built on**
 ([`acp-mcp-recon.md`](acp-mcp-recon.md), 2026-12-07 →
-[RFC 0070](proposals/0070-silo-owned-agent-tools/proposal.md) phase 1, ADR 0061) — Silo
+[RFC 0070](proposals/0070-silo-owned-agent-tools.md) phase 1, ADR 0061) — Silo
 now serves its own MCP endpoint and sends a populated `mcpServers` on all three
 session methods. The capability field itself stays unread because the probe
 showed it is unreliable in both directions; support is a per-agent catalog fact
@@ -115,7 +115,7 @@ Two leftovers worth noting but not grouping:
   ([`acp-mcp-recon.md`](acp-mcp-recon.md)) found that populating it **works** —
   five of six catalog agents (claude, codex, copilot, cursor, opencode) saw and
   called a Silo-supplied MCP tool, over stdio and over HTTP — and
-  [RFC 0070](proposals/0070-silo-owned-agent-tools/proposal.md) phase 1 built on it:
+  [RFC 0070](proposals/0070-silo-owned-agent-tools.md) phase 1 built on it:
   Silo serves its own loopback MCP endpoint (ADR 0061) and sends a populated
   `mcpServers` on **all three** of `session/new`, `session/load` and
   `session/resume`. Which agents get it is a per-agent catalog fact
