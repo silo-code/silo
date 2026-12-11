@@ -10,7 +10,7 @@
  *
  * ```
  * PREVIEW_OUT=/tmp/openui pnpm --filter @silo-code/extensions-silo \
- *   exec vitest run src/agents-chat-panel/openui/__preview.test.tsx
+ *   exec vitest run src/agents-chat-panel/openui/preview-harness.test.tsx
  * ```
  *
  * Then open `dark.html` / `light.html`. The pages inline the host's own
@@ -20,6 +20,8 @@
 
 import { it } from "vitest";
 import { writeFileSync, readFileSync, mkdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Renderer } from "@openuidev/react-lang";
 import { openUiLibrary } from "./library";
@@ -28,6 +30,20 @@ import { paletteVars } from "./chart-palette";
 import { DEMO_SOURCE } from "./demo-source";
 
 const SRC = DEMO_SOURCE;
+
+/** This file's own directory, so the harness runs in any checkout. */
+const HERE = dirname(fileURLToPath(import.meta.url));
+
+/**
+ * The host's `src/layout` directory. Reading from it is a **deliberate,
+ * test-only read of host-owned CSS**: it is not an import and does not change
+ * this package's dependency edges (`@silo-code/extensions-silo` still declares
+ * only the SDK and the git API, and still physically cannot import the host).
+ * It exists because the preview is only worth looking at when it renders
+ * against the host's *real* theme tokens — inlining copies here would fork the
+ * theming contract (ADR 0017) into a second, silently drifting source.
+ */
+const HOST_LAYOUT = join(HERE, "../../../../extension-host/src/layout");
 
 const PRESET: Record<"dark" | "light", string> = {
   dark: `--silo-color-bg-hover:#2a3144;--silo-color-text-hi:#e4e6ec;--silo-color-text:#a0a0a0;--silo-color-text-lo:#6b6b6b;--silo-color-content-text:#f5f6fa;--silo-color-border:#2b3148;`,
@@ -39,14 +55,8 @@ function page(scheme: "dark" | "light", themeCss: string, inner: string) {
     Object.entries(paletteVars(scheme))
       .map(([k, v]) => `${k}:${v}`)
       .join(";") + ";";
-  const own = readFileSync(
-    "/Users/dweaver/Projects/ai/xerro-agent/projects/xerro-edit/packages/extensions-silo/src/agents-chat-panel/openui/openui.css",
-    "utf8",
-  );
-  const host = readFileSync(
-    "/Users/dweaver/Projects/ai/xerro-agent/projects/xerro-edit/packages/extension-host/src/layout/components.css",
-    "utf8",
-  );
+  const own = readFileSync(join(HERE, "openui.css"), "utf8");
+  const host = readFileSync(join(HOST_LAYOUT, "components.css"), "utf8");
   return `<!doctype html><html data-theme="${scheme}"><head><meta charset="utf-8"><style>
 ${themeCss}
 ${host}
@@ -60,10 +70,7 @@ body { margin:0; padding:24px; background:var(--silo-color-content-bg); font-fam
 const OUT = process.env["PREVIEW_OUT"];
 
 it.skipIf(!OUT)("emits a preview page", () => {
-  const theme = readFileSync(
-    "/Users/dweaver/Projects/ai/xerro-agent/projects/xerro-edit/packages/extension-host/src/layout/theme.css",
-    "utf8",
-  );
+  const theme = readFileSync(join(HOST_LAYOUT, "theme.css"), "utf8");
   const inner = renderToStaticMarkup(
     <Renderer response={SRC} library={openUiLibrary} />,
   );

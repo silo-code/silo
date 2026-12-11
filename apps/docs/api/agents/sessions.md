@@ -123,6 +123,51 @@ An aborted `connect()` rejects with a DOM `AbortError` and disposes whatever
 it had already spawned — see [Reasons `connect()` rejects](#reasons-connect-rejects)
 below.
 
+## Teaching the agent for the session: `systemPromptAppend`
+
+`systemPromptAppend` appends text to the **agent's own system prompt** for this
+session, instead of to the conversation. Reach for it when you need to teach
+the agent something that holds for the session's whole life. The alternative —
+prepending the text to your first prompt — makes it _the user's words_ in every
+record downstream, including the agent's own session file, where a memory
+pipeline or a summarizer reads it back as something the user said.
+
+**It is best effort, and you must check.** It travels in a vendor `_meta` field
+that an agent which doesn't understand it ignores in silence, so there is no
+error to catch. Read
+[`AgentSessionHandle.systemPromptApplied`](/api/types/interfaces/AgentSessionHandle)
+to find out whether it landed:
+
+```ts
+const session = await ctx.agents.sessions.connect(profileId, {
+  cwd,
+  systemPromptAppend:
+    "Acme Lint is available as the `acme_lint` tool. Prefer it over " +
+    "running a linter in the shell.",
+});
+
+if (!session.systemPromptApplied) {
+  // This agent was never told. Not an error — a capability answer.
+  ctx.log.info("acme: system-prompt nudge unavailable on this profile");
+}
+```
+
+A `false` means the agent was never told — because none was asked for, because
+the catalog does not record this agent as honouring the channel, or because the
+session was **resumed** rather than created (a resumed context already carries
+whatever its first connection established). Treat it as a _capability_ answer,
+not a failure, and decide what that instruction's absence means for what you
+were teaching. An unread flag is an assumption.
+
+**Do not re-send the text as a prompt turn.** That is precisely the channel
+this option exists to avoid, and a `false` is not a reason to reach for it.
+Prefer another channel that is also not conversation — an **MCP tool's own
+description** reaches every agent that speaks MCP — and treat
+`systemPromptAppend` as an optimization layered on top of it. Silo's own Rich
+Blocks work that way: the component palette lives in a tool, and this option
+appends only a short pointer at it, so an agent that ignores the `_meta` key
+loses the nudge and nothing else.
+
 ## Being the place a Chat profile opens
 
 A profile whose `interface` is `"chat"` cannot be launched into a terminal, so

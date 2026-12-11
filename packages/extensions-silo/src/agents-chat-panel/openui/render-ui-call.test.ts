@@ -3,6 +3,7 @@ import {
   isRenderUiCall,
   isRenderUiHelpCall,
   renderUiSource,
+  RENDER_UI_SERVER_NAME,
   RENDER_UI_SYSTEM_PROMPT_POINTER,
 } from "./render-ui-call";
 
@@ -43,6 +44,53 @@ describe("isRenderUiCall", () => {
   it("matches cursor's colon-space namespacing", () => {
     expect(isRenderUiCall("silo: render_ui")).toBe(true);
     expect(isRenderUiCall("silo: render_ui_help")).toBe(false);
+  });
+
+  // A match is drawn as a Silo block *and* its tool row is suppressed, so a
+  // foreign namespace must not match: that would let another MCP server draw
+  // into Chat with the row that would explain it hidden. A missing match only
+  // degrades to a legible tool row; a foreign match does not degrade at all.
+  it.each([
+    ["mcp__ prefixed", "mcp__chalk__render_ui"],
+    ["dot separated", "mcp.other.render_ui"],
+    ["hyphenated", "chalk-render_ui"],
+    ["underscored", "other_render_ui"],
+    ["colon-space", "chalk: render_ui"],
+    ["silo only a substring of the segment", "mcp__silohub__render_ui"],
+    ["silo only a suffix of the segment", "mcp__notsilo__render_ui"],
+  ])("rejects a foreign namespace — %s", (_case, title) => {
+    expect(isRenderUiCall(title)).toBe(false);
+    expect(isRenderUiHelpCall(`${title}_help`)).toBe(false);
+  });
+
+  // The segment may sit anywhere in the namespace, not just last — vendors
+  // order their qualifiers differently.
+  it("accepts silo as any segment of the namespace", () => {
+    expect(isRenderUiCall("mcp__silo__v1__render_ui")).toBe(true);
+    expect(isRenderUiCall("Silo: render_ui")).toBe(true);
+  });
+
+  // The tool name still has to be separated from the namespace, or
+  // `silorender_ui` from some other server would read as ours.
+  it("requires a separator between the namespace and the tool name", () => {
+    expect(isRenderUiCall("silorender_ui")).toBe(false);
+  });
+});
+
+describe("RENDER_UI_SERVER_NAME", () => {
+  // The host registers the MCP server under this same literal
+  // (`SILO_MCP_SERVER_NAME`, pinned by its own test). This package depends on
+  // `@silo-code/sdk` alone, so the host's constant is unreachable from here by
+  // design — importing it would be a boundary violation. Both sides pin the
+  // literal instead, and this is the extension's half of that agreement.
+  it("is the name the host registers the MCP server under", () => {
+    expect(RENDER_UI_SERVER_NAME).toBe("silo");
+  });
+
+  it("is the segment a namespaced title must carry", () => {
+    expect(isRenderUiCall(`mcp__${RENDER_UI_SERVER_NAME}__render_ui`)).toBe(
+      true,
+    );
   });
 });
 

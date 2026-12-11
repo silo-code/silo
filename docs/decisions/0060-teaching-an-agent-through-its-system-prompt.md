@@ -43,11 +43,10 @@ The mechanism is `AgentSessionConnectOptions.systemPromptAppend`, delivered on
    marks an agent as honouring the channel, and only a live probe sets it. An
    agent that does not understand the key ignores it in silence, so an
    ungated send is indistinguishable from a working one.
-2. **Reported back, so a caller can fall back.** `AgentSessionHandle.systemPromptApplied`
-   says whether the text was actually delivered. A consumer that needs the
-   agent to know something keeps a fallback for the agents that cannot be
-   told this way; Silo's rich blocks fall back to the conversational primer,
-   accepting the transcript cost where there is no alternative.
+2. **Reported back, so a caller can decide.** `AgentSessionHandle.systemPromptApplied`
+   says whether the text was actually delivered. A consumer must read it and
+   decide what a `false` means for the thing it was trying to teach — the
+   channel is silent on failure, so an unread flag is an assumption.
 3. **Fresh sessions only.** A resumed context already carries whatever its
    first connection established. Re-applying is the duplication bug again.
 
@@ -62,10 +61,36 @@ carrying the capability forward.
 - An instruction Silo gives an agent no longer pollutes the user's transcript,
   on any surface that reads the agent's own session store.
 - Capability now varies by agent. Claude Code gets the clean channel; every
-  other agent gets the conversational fallback and its transcript cost. That
-  asymmetry is visible in the catalog rather than hidden in a branch.
+  other agent gets nothing through it. That asymmetry is visible in the
+  catalog rather than hidden in a branch, and what it costs depends entirely
+  on whether the consumer has another way to reach the agent.
 - The portable answer is still an MCP tool, whose definition is also not
   conversation content and works for any agent that speaks MCP. This decision
   does not close that door; it removes the worst of the cost now.
 - A new consumer wanting this channel must answer the same two questions:
   which agents honour it, and what happens on the ones that do not.
+
+## Amendment — 2026-12-10: there is no conversational fallback
+
+The channel decision above stands unchanged. Its consequences were overtaken
+within the same branch.
+
+Decision item 2 originally justified `systemPromptApplied` as the hook for a
+**conversational fallback**: an agent that cannot be told through its system
+prompt would be told through the transcript instead, paying the pollution cost
+this ADR set out to avoid. That path is gone — the primer and its setting were
+deleted once the rich-block palette moved onto a **tool** (`render_ui_help`,
+RFC 0067 / RFC 0070). An agent that cannot be told through its system prompt
+now reaches the same tools through the tool description alone.
+
+So Silo's own answer to a `false` is: **nothing**. The system-prompt pointer is
+an **optimization, not a requirement** — it nudges the one agent that honours
+the channel, and every other agent pays nothing rather than paying a transcript
+cost. That is a better outcome than the fallback this ADR anticipated, not a
+regression from it.
+
+`systemPromptApplied` stays on the public surface. A `_meta` write that is
+silently ignored with no readback is a worse contract than one that reports
+what happened, and a consumer whose instruction has no tool-shaped equivalent
+still needs the flag to know it was not taught. What changed is only the advice
+attached to it: **check the flag and decide**, not "keep a fallback".

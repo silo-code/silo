@@ -1771,9 +1771,13 @@ export interface AgentSessionHandle {
    * the session was resumed rather than created (a resumed context already
    * has whatever its first connection established).
    *
-   * `true` means the text is in the agent's system prompt and must not also
-   * be sent as conversation; `false` means a consumer that needs it has to
-   * fall back.
+   * `true` means the text is in the agent's system prompt and holds for the
+   * rest of the session. `false` means the agent was never told: treat it as
+   * a *capability* answer, not an error, and decide what that instruction's
+   * absence means — reach the agent another way (an MCP tool's description
+   * travels to any agent and is not conversation either), or accept that this
+   * session simply does not have it. Do not re-send the text as a prompt
+   * turn; that is the channel this field exists to avoid.
    */
   readonly systemPromptApplied: boolean;
   /**
@@ -2015,7 +2019,17 @@ export interface AgentSessionConnectOptions {
    * field that an agent which does not understand it ignores in silence, so
    * there is no error to catch. Read
    * {@link AgentSessionHandle.systemPromptApplied} to find out whether it
-   * landed, and keep a fallback for when it did not.
+   * landed, and decide what a `false` means for what you were teaching —
+   * an unread flag is an assumption.
+   *
+   * The right answer to a `false` is usually **not** a conversational
+   * fallback: prepending the text to a turn is exactly the cost this option
+   * exists to avoid. Prefer a channel that is also not conversation — an MCP
+   * tool's own description reaches every agent that speaks MCP — and treat
+   * this option as an optimization layered on top of it. Silo's own rich UI
+   * blocks work that way: the palette lives in a tool, and this appends only
+   * a short pointer at it, so an agent that ignores the `_meta` key loses the
+   * nudge and nothing else.
    *
    * Ignored on a resumed session: the agent's context already carries
    * whatever its first connection established.

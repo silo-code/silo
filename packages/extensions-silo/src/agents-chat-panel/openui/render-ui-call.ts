@@ -19,7 +19,16 @@
  * Pure, so the name-matching and extraction are unit-tested away from React.
  */
 
-/** Silo's MCP server name, as the host registers it (`SILO_MCP_SERVER_NAME`). */
+/**
+ * Silo's MCP server name — the extension's own copy of a name agreed with the
+ * host, which registers the server under the same literal
+ * (`SILO_MCP_SERVER_NAME`, pinned there by its own test).
+ *
+ * It is a copy on purpose: `@silo-code/extensions-silo` depends on
+ * `@silo-code/sdk` alone, so the host's constant is unreachable from here by
+ * design, and reaching for it would be a boundary violation. Both sides pin
+ * the literal instead.
+ */
 const SERVER = "silo";
 const TOOL = "render_ui";
 
@@ -29,25 +38,46 @@ const TOOL = "render_ui";
  * **Every vendor namespaces a tool differently**, and the separator is the
  * part that varies — observed live across the catalog: `mcp__silo__render_ui`
  * (claude), `mcp.silo.render_ui` (codex), `silo-render_ui` (copilot),
- * `silo_render_ui` (opencode). So this matches the tool name at the end of the
- * title, after any separator run, rather than hunting for one spelling.
+ * `silo_render_ui` (opencode), `silo: render_ui` (cursor). So this matches the
+ * tool name at the end of the title, after any separator run, rather than
+ * hunting for one spelling. (An earlier note claimed cursor titles every MCP
+ * call `"MCP: tool"`; that was from a probe harness that read a different
+ * field, and it is wrong.)
+ *
+ * **The namespace has to be Silo's.** A match is drawn into the transcript as
+ * a Silo block and its tool row is suppressed, so accepting any namespace lets
+ * a foreign MCP server that happens to expose a `render_ui` tool draw into
+ * Chat — something Silo did not author, with the row that would explain it
+ * hidden. So `silo` must appear as a **segment** of the prefix, not merely as
+ * whatever happens to sit in front of a separator run.
+ *
+ * The two failure directions are not symmetric, and that is what sets the
+ * bar: a *missing* match degrades safely — the block falls back to an ordinary,
+ * legible tool row — while a *foreign* match does not. This is tuned to reject
+ * foreign namespaces, not to match every conceivable vendor spelling.
+ *
+ * A bare, unnamespaced `render_ui` still matches: some vendors send the
+ * unqualified name, and an unnamespaced title cannot be attributed to another
+ * server anyway.
  *
  * **`render_ui_help` must not match**, which is why the name has to end the
  * title: a substring test would catch the help tool too and render its palette
  * as a block.
- *
- * Cursor's `"silo: render_ui"` matches here too — the separator is a colon and
- * a space, which is still a separator run. (An earlier note claimed cursor
- * titles every MCP call `"MCP: tool"`; that was from a probe harness that read
- * a different field, and it is wrong.)
  */
 export function isRenderUiCall(title: string | undefined): boolean {
   if (!title) return false;
   const t = title.trim();
   if (!t.endsWith(TOOL)) return false;
   const prefix = t.slice(0, -TOOL.length);
-  // Bare name, or anything ending in a separator run after the server name.
-  return prefix === "" || /[^A-Za-z0-9]+$/.test(prefix);
+  // Bare name: nothing to attribute to another server.
+  if (prefix === "") return true;
+  // Otherwise the tool name must be separated from the namespace, and that
+  // namespace must include Silo's server name as a whole segment.
+  if (!/[^A-Za-z0-9]+$/.test(prefix)) return false;
+  return prefix
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .includes(SERVER);
 }
 
 /** Whether the title names Silo's palette tool rather than the renderer. */
@@ -81,10 +111,13 @@ export function renderUiSource(rawInput: unknown): string | undefined {
       : undefined;
   const source = typeof outer.source === "string" ? outer.source : nested;
   if (typeof source !== "string") return undefined;
-  // The model has often just read the palette, which talks about fences, so
-  // it sometimes passes a whole fenced block as `source`. Feeding that to the
-  // renderer draws a code block instead of a visual — silent and puzzling —
-  // so take the fence off here, where the renderer's input is decided.
+  // Insurance against a fence habit carried in from another client — Silo's
+  // own palette mentions a fence only to forbid one ("do not paste it into
+  // your reply as a fenced block"), and claude sent bare, unfenced `source`
+  // on both an initial draw and a follow-up change (2026-12-10). But a model
+  // that wraps code by reflex would feed the renderer a code block instead of
+  // a visual — silent and puzzling — so take the fence off here, where the
+  // renderer's input is decided.
   const unfenced = source
     .trim()
     .replace(/^```[^\n]*\n?/, "")
@@ -93,7 +126,10 @@ export function renderUiSource(rawInput: unknown): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-/** The server name, exported so a test pins it against the host's constant. */
+/**
+ * The server name a `render_ui` title must be namespaced under — exported so a
+ * test pins this extension's copy of the name the host registers.
+ */
 export const RENDER_UI_SERVER_NAME = SERVER;
 
 /**

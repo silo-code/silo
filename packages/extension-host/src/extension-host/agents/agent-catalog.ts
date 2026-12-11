@@ -298,9 +298,14 @@ export type AgentAcpLaunch = (
    * Opt-in per entry, and probe-established like every other field here: an
    * agent that does not understand the key ignores it *silently*, so a
    * hopeful send is indistinguishable from a working one. A caller that needs
-   * the text to actually land has to know, which is what this flag is for —
-   * Silo's rich UI blocks fall back to prepending the text to the user's
-   * first prompt when it is absent (RFC 0067).
+   * the text to actually land has to know, which is what this flag is for.
+   *
+   * There is **no fallback** behind it, and adding an agent does not need one:
+   * the flag gates an *optimization*, not a requirement (ADR 0060 amendment).
+   * Silo's rich UI blocks send a ~30-token pointer at the `render_ui` tools
+   * through this channel; an agent without the flag loses that nudge and
+   * nothing else, because every agent reaches the same tools through
+   * `render_ui`'s own description (RFC 0067).
    */
   systemPromptAppend?: boolean;
   /**

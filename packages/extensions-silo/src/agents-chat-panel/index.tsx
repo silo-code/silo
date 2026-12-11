@@ -17,6 +17,10 @@
  * trusted built-in this extension is exempt from declaring it.
  */
 
+// First import on purpose: it sets the flag that suppresses OpenUI's
+// auto-mounting devtools widget before `@openuidev/react-lang` can evaluate.
+// See the module for the contract and why this placement is structural.
+import "./openui/devtools-off";
 import { lazy, Suspense } from "react";
 import type {
   DockPanelProps,

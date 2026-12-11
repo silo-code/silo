@@ -430,15 +430,6 @@ export function toolOutputIsMarkdown(text: string): boolean {
   return text.includes("```");
 }
 
-/**
- * A tool call's `rawInput` (RFC 0043 tweak: the expanded row's **Input**
- * section) for display — vendor-shaped and `unknown` by the SDK's own
- * definition, so this narrows it only enough to print it, never to interpret
- * it. A bare string prints as-is (the common case — a shell command, a file
- * path); anything else is pretty-printed JSON. `undefined`/`null`/`{}` (an
- * agent that sent `rawInput` but with nothing in it) show nothing, the same
- * "absent means nothing to say" rule the rest of this file follows.
- */
 /** Whether an update's `rawInput` actually carries arguments. `undefined` and
  *  `{}` both mean "this frame says nothing about the input". */
 function hasRawInput(rawInput: unknown): boolean {
@@ -449,6 +440,15 @@ function hasRawInput(rawInput: unknown): boolean {
   return true;
 }
 
+/**
+ * A tool call's `rawInput` (RFC 0043 tweak: the expanded row's **Input**
+ * section) for display — vendor-shaped and `unknown` by the SDK's own
+ * definition, so this narrows it only enough to print it, never to interpret
+ * it. A bare string prints as-is (the common case — a shell command, a file
+ * path); anything else is pretty-printed JSON. `undefined`/`null`/`{}` (an
+ * agent that sent `rawInput` but with nothing in it) show nothing, the same
+ * "absent means nothing to say" rule the rest of this file follows.
+ */
 export function formatToolInput(rawInput: unknown): string | undefined {
   if (rawInput === undefined || rawInput === null) return undefined;
   if (typeof rawInput === "string") return nonEmpty(rawInput);
@@ -1005,6 +1005,14 @@ export const TOOL_GROUP_THRESHOLD = 6;
  *  the rest sit behind "N more, expand to see them all". */
 export const TOOL_GROUP_INLINE_COUNT = 5;
 
+/** Whether this call is drawn as a rich block rather than a tool row — see
+ *  `openui/render-ui-call.ts`. Such an entry must never join a fold. */
+function rendersAsBlock(entry: ToolEntry): boolean {
+  return (
+    isRenderUiCall(entry.title) && renderUiSource(entry.rawInput) !== undefined
+  );
+}
+
 /**
  * Fold one turn's entries into {@link RenderEntry}s (RFC 0043 companion) —
  * the transcript's spacing/grouping unit for tool calls, the way
@@ -1048,14 +1056,6 @@ export const TOOL_GROUP_INLINE_COUNT = 5;
  * task state a backgrounded row's liveness depends on. Keeping such a row out
  * of groups means that limitation never has to be worked around.
  */
-/** Whether this call is drawn as a rich block rather than a tool row — see
- *  `openui/render-ui-call.ts`. Such an entry must never join a fold. */
-function rendersAsBlock(entry: ToolEntry): boolean {
-  return (
-    isRenderUiCall(entry.title) && renderUiSource(entry.rawInput) !== undefined
-  );
-}
-
 export function foldToolRuns(
   entries: readonly TranscriptEntry[],
 ): readonly RenderEntry[] {

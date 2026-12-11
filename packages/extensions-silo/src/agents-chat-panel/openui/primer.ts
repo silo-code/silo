@@ -36,11 +36,10 @@ const RULES = [
 ];
 
 /**
- * The same palette, reached a different way. The fence route needs the agent
- * primed before it writes a reply; the tool route lets it *ask* — so the
- * wording has to send it to `render_ui` rather than to a fenced block, and
- * can drop "optional, most replies need none" because the agent only reads
- * this once it has already decided it wants a visual.
+ * The palette is reached by *asking* — `render_ui_help` — so the wording has
+ * to send the agent to `render_ui` rather than to a fenced block, and can drop
+ * "optional, most replies need none" because the agent only reads this once it
+ * has already decided it wants a visual.
  */
 const TOOL_PREAMBLE = `# Rich visuals — the component palette
 
@@ -53,9 +52,16 @@ appears in the conversation immediately, with nothing for the user to open —
 and do not call \`render_ui\` with anything but the syntax described here. You only need to read this once per session — after this, call
 \`render_ui\` directly.`;
 
+/**
+ * **No `inlineMode`.** That is OpenUI's fence-route flag: it appends an
+ * "## Inline Mode" section telling the agent to wrap openui-lang in
+ * triple-backtick fences and, on a follow-up, to emit only the changed
+ * statements in a fenced block. On the tool route that directly contradicts
+ * the preamble above, in the one document an agent about to draw is guaranteed
+ * to read. The fence route is gone; the flag goes with it.
+ */
 export function openUiPrimer(library: Library = openUiLibrary): string {
   return library.prompt({
-    inlineMode: true,
     preamble: TOOL_PREAMBLE,
     additionalRules: RULES,
   });

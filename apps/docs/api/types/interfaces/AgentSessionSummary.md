@@ -1,6 +1,6 @@
 # Interface: AgentSessionSummary
 
-Defined in: [packages/sdk/src/agents-service.ts:1926](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1926)
+Defined in: [packages/sdk/src/agents-service.ts:1930](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1930)
 
 **`Beta`**
 
@@ -15,7 +15,7 @@ One session an agent reports via `session/list` (ACP v1 stable) —
 readonly sessionId: string;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:1929](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1929)
+Defined in: [packages/sdk/src/agents-service.ts:1933](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1933)
 
 **`Beta`**
 
@@ -30,7 +30,7 @@ What to pass as [AgentSessionRestore.sessionId](AgentSessionRestore.md#sessionid
 readonly optional cwd?: string;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:1932](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1932)
+Defined in: [packages/sdk/src/agents-service.ts:1936](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1936)
 
 **`Beta`**
 
@@ -45,7 +45,7 @@ The working directory this session ran in, when the agent reports one —
 readonly optional title?: string;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:1934](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1934)
+Defined in: [packages/sdk/src/agents-service.ts:1938](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1938)
 
 **`Beta`**
 
@@ -59,7 +59,7 @@ A display title, when the agent reports one.
 readonly optional updatedAt?: string;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:1936](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1936)
+Defined in: [packages/sdk/src/agents-service.ts:1940](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1940)
 
 **`Beta`**
 
@@ -73,7 +73,7 @@ Last-activity timestamp (ISO 8601), when the agent reports one.
 readonly raw: Record<string, unknown>;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:1939](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1939)
+Defined in: [packages/sdk/src/agents-service.ts:1943](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1943)
 
 **`Beta`**
 

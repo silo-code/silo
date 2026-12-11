@@ -1252,7 +1252,7 @@ describe("systemPromptAppend capability (RFC 0067)", () => {
     expect(declaring).toEqual(["claude"]);
   });
 
-  it("leaves every other ACP-capable agent on the conversational fallback", () => {
+  it("leaves systemPromptAppend undeclared on every other agent", () => {
     for (const agent of AGENT_CATALOG) {
       if (agent.id === "claude") continue;
       expect(agent.acpLaunch?.systemPromptAppend).toBeUndefined();

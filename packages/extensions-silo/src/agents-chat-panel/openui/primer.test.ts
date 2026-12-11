@@ -5,8 +5,16 @@ import { OPENUI_COMPONENTS, OPENUI_GROUPS } from "./library";
 describe("openUiPrimer", () => {
   const primer = openUiPrimer();
 
-  it("teaches the fence tag the transcript renders", () => {
-    expect(primer).toContain("```openui-lang");
+  // The palette is the one document an agent about to draw is guaranteed to
+  // read, and the tool route needs it to say exactly one thing. OpenUI's
+  // `inlineMode` flag appends an "## Inline Mode" section that teaches the
+  // fence form — directly contradicting the preamble two paragraphs up — so
+  // the flag is off and the fence instructions must stay absent.
+  it("never teaches the fence form, which would contradict the preamble", () => {
+    expect(primer).not.toContain("```openui-lang");
+    expect(primer).not.toContain("## Inline Mode");
+    expect(primer).not.toMatch(/triple-backtick/i);
+    expect(primer).not.toMatch(/output ONLY the changed/i);
   });
 
   it("lists a signature for every component in the library", () => {
@@ -31,9 +39,9 @@ describe("openUiPrimer", () => {
   });
 
   it("stays a one-time cost rather than a document", () => {
-    // Measured 15,861 characters (~3,950 tokens) with 30 components, after
-    // DateField and RangeField joined. Raise this deliberately when a
+    // Measured 15,122 characters (~3,780 tokens) with 30 components, after
+    // dropping OpenUI's `inlineMode` section. Raise this deliberately when a
     // component earns its place, never to make the test pass.
-    expect(primer.length).toBeLessThan(17000);
+    expect(primer.length).toBeLessThan(15500);
   });
 });

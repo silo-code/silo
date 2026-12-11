@@ -243,11 +243,16 @@ describe("RENDER_UI_HELP_TOOL (RFC 0067)", () => {
     expect(palette.length).toBeGreaterThan(5000);
   });
 
-  // It must send the agent to the tool, not to a fenced block — this text is
-  // generated with the "tool" transport for exactly that reason.
+  // It must send the agent to the tool, not to a fenced block — and it must
+  // not also teach the fence form, which is what OpenUI's `inlineMode` flag
+  // used to append here. Two contradictory instructions in the one document
+  // an agent about to draw is guaranteed to read is worse than either alone.
   it("directs the agent to render_ui rather than to a fence", () => {
     expect(palette).toContain("render_ui");
     expect(palette).toMatch(/do not paste it/i);
+    expect(palette).not.toContain("```openui-lang");
+    expect(palette).not.toContain("## Inline Mode");
+    expect(palette).not.toMatch(/triple-backtick/i);
   });
 
   // Same reason as the tool descriptions: an agent that doubts the host

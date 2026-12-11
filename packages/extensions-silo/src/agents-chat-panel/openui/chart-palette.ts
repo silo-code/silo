@@ -28,6 +28,10 @@
  *   --mode dark --surface "#0f1115"
  * ```
  *
+ * `scripts/validate_palette.js` ships **with the `dataviz` skill**, not with
+ * this repo — the path above is relative to that skill's own directory, so
+ * load the skill to get the script rather than looking for it here.
+ *
  * Both pass all checks. Light carries one WARN — three slots sit under 3:1 on
  * white — which obliges the relief rule: every chart here ships direct value
  * labels, so no value is reachable by color alone. Re-run both commands if a

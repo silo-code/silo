@@ -9,14 +9,24 @@ created: 2026-12-03
 
 Let an agent answer with a visual — a chart, a table, a row of metrics — that
 the Chat panel renders inline from Silo's own components, with an option to
-open it in its own center-dock tab. The agent writes **OpenUI Lang** in a fenced
-block inside its normal markdown; the transcript renders that fence through
-OpenUI's renderer against a small component library Silo defines. Nothing
-moves on the host ↔ extension boundary: the whole feature lives inside
-`silo.agents-chat-panel` and uses only `ctx.layout.openPanel` and the SDK kit.
+open it in its own center-dock tab. The agent writes **OpenUI Lang** and passes
+it to the **`render_ui` Agent Tool**; the panel renders that source through
+OpenUI's renderer against a small component library Silo defines, drawing from
+the tool call's _input_ as it streams rather than waiting for a result.
+`render_ui_help` returns the component palette to an agent that asks, so the
+vocabulary is pulled once by an agent that has decided to draw rather than
+pushed into every session. A fenced `openui-lang` block still renders, as a
+fallback for an agent that writes one anyway.
 
-This RFC records the proof of concept and the findings behind it. It is
-`draft`: the POC exists to decide whether the idea is worth a designed change.
+**What moved on the boundary.** The rendering, the component library and the
+language are entirely inside `silo.agents-chat-panel`, which reaches the app
+only through `ctx.layout.openPanel` and the SDK kit. The _channel_ is not: the
+two tools are registered in the Host and served over RFC 0070's agent MCP
+endpoint, and the panel asks for a system-prompt pointer through the public
+`AgentSessionConnectOptions.systemPromptAppend` (ADR 0060).
+
+This RFC records the design, the proof of concept that preceded it, and the
+findings from both.
 
 ## Motivation
 
@@ -407,16 +417,27 @@ The channel problem above is solved, and not by fixing the primer — by
 **deleting the need for one**. The palette now arrives as a _tool result_:
 `render_ui_help` returns it, `render_ui` draws the block. Nothing is prepended
 to the user's message, so nothing is recorded as something the user said, and
-no `_meta.systemPrompt` support is required — which matters because that is
-verified on **claude alone**, while a tool reaches every agent honouring
-`mcpServers` (five of six in the catalog). This rides RFC 0070's endpoint.
+the **vocabulary** no longer depends on `_meta.systemPrompt` — which matters
+because that is verified on **claude alone**, while a tool reaches every agent
+honouring `mcpServers` (five of six in the catalog). This rides RFC 0070's
+endpoint.
+
+`_meta.systemPrompt` did not become unnecessary, though — it became **small**.
+Measured 2026-12-09: on claude, MCP tools arrive behind `ToolSearch`, so a
+model with nothing prompting it to look never finds `render_ui` at all; the
+same model and prompt rendered a block on cursor and codex and drew ASCII art
+on claude. So a ~30-token _pointer_ ("call `render_ui_help`, then `render_ui`")
+rides the system prompt via ADR 0060, gated on the catalog fact, and reaches
+claude alone. The ~4,000-token palette stays in the tool. That is the division
+that matters: the channel that is verified on one agent carries only a nudge,
+and the channel that reaches five carries the teaching.
 
 **Verified live, with the primer setting off** (so a fence was impossible):
 an agent called `render_ui_help`, then `render_ui`, and the block rendered
 inline in the transcript in ~20s. An unprimed model wrote correct OpenUI Lang
 from the help tool alone — the vocabulary does not need to be pushed.
 
-Three findings worth keeping, each of which cost a debugging round:
+Four findings worth keeping, each of which cost a debugging round:
 
 - **Render from the call's input, never its result.** A correct `render_ui`
   call was observed at `status: "pending"` with `content: null` while the agent
@@ -429,6 +450,17 @@ Three findings worth keeping, each of which cost a debugging round:
   an update carrying an empty `rawInput` must mean "unchanged" — opencode opens
   a call with `{}` and fills it in later, which was silently blanking the
   source.
+- **A generated prompt can contradict itself, and the generator is where to
+  fix it.** `openUiPrimer` passed OpenUI's `inlineMode: true`, which appends an
+  "## Inline Mode" section teaching the fence form — "wrap openui-lang code in
+  triple-backtick fences", "output ONLY the changed/new statements in a fenced
+  block" — directly under a preamble that says to pass the source to
+  `render_ui` and _not_ to paste it as a fence. The symptom (a whole fenced
+  block arriving as `source`) was diagnosed and defended against in
+  `renderUiSource`, one step short of its cause. The flag is off as of
+  2026-12-10. The stripper stays as insurance against a model carrying the
+  habit from another client, but a defensive strip only catches the
+  whole-block case, not "output only the changed statements".
 - **Selection is the open problem, not plumbing.** Agents reach for whatever
   looks purpose-built. With a diagramming MCP installed, one decided before
   considering anything else — "let me render them as a diagram with Chalk" —
@@ -451,7 +483,10 @@ What remains of the old route, and why:
 - **A fence still renders.** An agent that writes one anyway — having read the
   palette and ignored its instruction, or carrying the habit from another
   client — gets a block rather than a wall of syntax. It is a fallback, not a
-  route: nothing teaches the fence form any more.
+  route: as of 2026-12-10 nothing teaches the fence form any more. (This
+  sentence was written before that was true — `inlineMode` was still appending
+  fence instructions to the palette. The palette now mentions a fence only to
+  forbid one, and `primer.test.ts` holds that.)
 - **`primer.ts` stays as the palette generator.** It has no runtime caller; it
   generates the text into
   `extension-host/agents/render-ui-palette.generated.ts`, because the host
@@ -463,20 +498,23 @@ What remains of the old route, and why:
 ## Open questions
 
 - Should `@ToAssistant` send immediately rather than prefill the composer?
-- Does Claude Code reliably honor a primer delivered as a user-turn preamble
-  across context compaction, or does it need re-priming on `usage_update`?
-- Is a per-profile setting (some agents, not others) better than one global
-  switch?
+- Does an agent re-read `render_ui_help` after context compaction, or does it
+  carry a half-remembered palette into a malformed call? Unmeasured. The
+  primer-era version of this question — whether a user-turn preamble survives
+  compaction — is moot; there is no preamble.
 - Which components still earn a place: a heatmap? A file picker that reads
-  the repository? Each is a few lines of React plus a Zod schema, and each
-  adds to the per-session primer cost (15,861 characters, about 3,950
-  tokens, after `DateField` and `RangeField`; `primer.test.ts` bounds it).
-- **Should `--silo-chart-*` tokens join the theming contract?** The palette
-  lives in the extension today, so a theme author cannot restyle a chart and a
-  strongly-tinted custom theme will have blocks that do not match it. Promoting
-  an eight-slot categorical ramp plus a sequential pair into the SDK would fix
-  that and give every extension the same vocabulary — but it is a public
-  surface addition and wants its own ADR.
+  the repository? Each is a few lines of React plus a Zod schema, and each adds
+  to the palette an agent pulls from `render_ui_help` (15,122 characters, about
+  3,780 tokens, with 30 components; `primer.test.ts` bounds it). The cost is
+  now once per session and only for a session that draws, which is what makes
+  "one more component" an easier call than it was.
+- **Should `--silo-chart-*` tokens join the theming contract?** Still open as a
+  _public surface_ question. What is no longer open is the fallback:
+  [ADR 0062](../decisions/0062-chart-series-colors-are-the-extensions.md)
+  records that a block's series colors are the extension's, not the theme's,
+  with the measurements that rule the design tokens out — and defers the SDK
+  promotion rather than rejecting it. The extension-private `--acp-*` names are
+  the indirection that lets the values move later.
 - **The honest ceiling.** OpenUI's own marketing demos are consumer app UIs —
   hotel cards with photography, travel itineraries, an F1 dashboard. A good
   part of what reads as "rich" there is imagery and brand color, and a coding
@@ -488,8 +526,11 @@ What remains of the old route, and why:
   block id on the fence and per-block state in the panel. It also trades the
   transcript's faithfulness as a record for a live surface — worth deciding
   deliberately rather than drifting into.
-- Domain language: "rich block" vs "visual block" — name it when the design
-  is accepted.
+- ~~Domain language: "rich block" vs "visual block".~~ Settled: **Rich Block**,
+  now in `docs/domain-language.md` under Agents. "Visual block" stays in the
+  agent-facing palette — "visual" is the word that makes a model reach for the
+  tool — and is listed there as a term to avoid in Silo's own prose. The code
+  renames are a follow-up.
 
 ## Decision
 

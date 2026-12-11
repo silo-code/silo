@@ -1,6 +1,6 @@
 # Interface: AgentSessionConnectOptions
 
-Defined in: [packages/sdk/src/agents-service.ts:1949](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1949)
+Defined in: [packages/sdk/src/agents-service.ts:1953](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1953)
 
 **`Beta`**
 
@@ -14,7 +14,7 @@ Options for [AgentSessionsService.connect](AgentSessionsService.md#connect).
 optional cwd?: string;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:1951](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1951)
+Defined in: [packages/sdk/src/agents-service.ts:1955](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1955)
 
 **`Beta`**
 
@@ -28,7 +28,7 @@ Working directory for the agent. Defaults to the workspace folder.
 optional workspaceId?: string;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:1954](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1954)
+Defined in: [packages/sdk/src/agents-service.ts:1958](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1958)
 
 **`Beta`**
 
@@ -43,7 +43,7 @@ Which workspace the session belongs to (for
 optional title?: string;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:1972](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1972)
+Defined in: [packages/sdk/src/agents-service.ts:1976](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1976)
 
 **`Beta`**
 
@@ -71,7 +71,7 @@ title to show early.
 optional reveal?: () => void;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:1990](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1990)
+Defined in: [packages/sdk/src/agents-service.ts:1994](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1994)
 
 **`Beta`**
 
@@ -103,7 +103,7 @@ can honestly do for a session whose UI it does not own.
 optional resume?: AgentSessionRestore;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:2003](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2003)
+Defined in: [packages/sdk/src/agents-service.ts:2007](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2007)
 
 **`Beta`**
 
@@ -124,7 +124,7 @@ works and there is no journal to fall back to. See [AgentSessionHandle.resumeOut
 optional systemPromptAppend?: string;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:2023](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2023)
+Defined in: [packages/sdk/src/agents-service.ts:2037](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2037)
 
 **`Beta`**
 
@@ -141,7 +141,17 @@ summarizer will read it back as something the user said.
 field that an agent which does not understand it ignores in silence, so
 there is no error to catch. Read
 [AgentSessionHandle.systemPromptApplied](AgentSessionHandle.md#systempromptapplied) to find out whether it
-landed, and keep a fallback for when it did not.
+landed, and decide what a `false` means for what you were teaching —
+an unread flag is an assumption.
+
+The right answer to a `false` is usually **not** a conversational
+fallback: prepending the text to a turn is exactly the cost this option
+exists to avoid. Prefer a channel that is also not conversation — an MCP
+tool's own description reaches every agent that speaks MCP — and treat
+this option as an optimization layered on top of it. Silo's own rich UI
+blocks work that way: the palette lives in a tool, and this appends only
+a short pointer at it, so an agent that ignores the `_meta` key loses the
+nudge and nothing else.
 
 Ignored on a resumed session: the agent's context already carries
 whatever its first connection established.
@@ -154,7 +164,7 @@ whatever its first connection established.
 optional signal?: AbortSignal;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:2038](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2038)
+Defined in: [packages/sdk/src/agents-service.ts:2052](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2052)
 
 **`Beta`**
 

@@ -17,10 +17,20 @@
  * dependency bump, re-read the auto-mount block in
  * `@openuidev/react-lang/dist/index.mjs` rather than assuming this still works.
  *
- * **Import this first, before anything that reaches `@openuidev/react-lang`.**
- * A module's imports are evaluated in source order, so the flag must be set by
- * an earlier import than the one that pulls the package in — eight modules
- * under `agents-chat-panel/openui/` do, and any of them could be the first.
+ * It lives in this package because this package declares the dependency: the
+ * eight modules under `agents-chat-panel/openui/` are the only importers of
+ * `@openuidev/react-lang` in the repo, so the workaround sits next to the
+ * contract it depends on rather than in the app's composition root.
+ *
+ * The ordering is **structural**, not a convention anyone has to remember.
+ * Every path from the extension's entry point (`../index.tsx`) to a module that
+ * imports `@openuidev/react-lang` runs through a dynamic `import()` — the lazy
+ * `OpenUiBlock` / `OpenUiPanel` chunks — and a dynamic import can only resolve
+ * after the importing module's body, and its whole static graph, has already
+ * evaluated. So the flag is set before the package is ever loaded. Importing
+ * this module **first** in `../index.tsx` keeps that true even if someone later
+ * makes one of those chunks a static import: a module's imports are evaluated
+ * in source order, so an earlier import still wins.
  */
 (globalThis as Record<symbol, unknown>)[
   Symbol.for("openui.devtools.autoMount")

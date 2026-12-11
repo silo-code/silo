@@ -86,9 +86,9 @@ secDecide = Section("A decision", [cmp, code, note])
 cmp = Comparison(cmpRows, cmpOpts)
 cmpRows = ["Effort", "Risk", "Reversible"]
 cmpOpts = [o1, o2]
-o1 = {name: "Ship behind a flag", values: ["1 day", "Low", "Yes"], recommended: true, note: "Default off, so nothing changes for anyone who does not opt in."}
-o2 = {name: "Ship on by default", values: ["1 day", "Medium", "No"], note: "Every session pays the primer cost whether or not it wants visuals."}
-code = Code("richUiBlocks: false", "The setting, as persisted")
+o1 = {name: "Pin the adapter version", values: ["1 day", "Low", "Yes"], recommended: true, note: "Every checkout resolves the same version, so a live probe result keeps meaning something."}
+o2 = {name: "Track the latest release", values: ["1 hour", "Medium", "No"], note: "Picks up fixes the day they ship, but a protocol change can land without warning."}
+code = Code("pnpm why @zed-industries/claude-code-acp", "How to check what actually resolved")
 note = Callout("Everything above is sample data. Use this page to judge the components, then prompt an agent to judge the choices it makes with them.", "info", "About this demo")
 
 secAsk = Section("Asking the user — the input half", [form])

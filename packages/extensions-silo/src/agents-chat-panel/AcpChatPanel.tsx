@@ -381,18 +381,6 @@ export interface AcpChatPanelParams {
    */
   cwd?: string;
   /**
-   * Whether this session has already been taught the rich-UI component
-   * library (RFC 0067). Persisted, because the primer costs ~3,700 tokens and
-   * lands in the **agent's own** session store as a user message — Claude
-   * Code writes its sessions under its config directory's `projects` folder,
-   * where anything ingesting those transcripts reads five pages of component
-   * docs as something the user said.
-   *
-   * A reconnect (app restart, profile switch, panel reopen) builds a new
-   * session handle but resumes the *same* agent context, which already
-   * carries the primer. Keying the guard on the handle alone re-sent it every
-   * time: one real session was measured with four copies.
-  /**
    * Last transcript scroll offset — read when this panel is created (a
    * restart, or a close-and-reopen from its `DockPanelRecord`). Only applies to
    * the conversation it was saved for; see `persistedScroll`. Tab and
@@ -2079,160 +2067,153 @@ export function AcpChatPanel({
     // Rich UI blocks (RFC 0067): the component library is taught through the
     // agent's **system prompt** rather than the conversation, where it would
     // be recorded as the user's own words in every downstream transcript —
-    // the agent's own session file included. Best effort: only some agents
-    // honour the channel, so the handle reports whether it landed and
-    // `deliverPrompt` falls back to an inline primer when it did not.
+    // the agent's own session file included. A ~30-token pointer at the
+    // `render_ui` tools; the agent pulls the ~4,000-token palette itself, via
+    // `render_ui_help`, only if it decides to draw.
     //
-    // Resolved before `connect` rather than passed as a promise, and behind a
-    // dynamic import so the OpenUI runtime stays off the path of every panel
-    // that never draws a block. The await costs one module load, and only
-    // when the setting is on.
-    void (async () => {
-      // A ~30-token pointer at the `render_ui` tools; the agent pulls the
-      // ~4,000-token palette itself, via `render_ui_help`, only if it decides
-      // to draw. The host delivers this through `_meta.systemPrompt.append`
-      // and only to an agent the catalog records as honouring it (claude
-      // alone), so it costs nothing anywhere else.
-      const systemPromptAppend = RENDER_UI_SYSTEM_PROMPT_POINTER;
-      if (cancelled) return;
-      await ctx.agents.sessions
-        .connect(profileId, {
-          systemPromptAppend,
-          cwd,
-          resume,
-          // This panel's own workspace, never "whichever one is active": a
-          // background workspace's dock stays mounted, so a session connecting
-          // (or reconnecting) while the user is elsewhere would otherwise be
-          // filed under the workspace they are standing in — and would move
-          // again on the next restart, when it is restored from its panel's
-          // record. Caught by the restart-fidelity suite, 2026-09-10.
-          ...(workspaceId ? { workspaceId } : {}),
-          // The last title this session showed, painted immediately while
-          // reconnecting (RFC 0042) — `initialize` alone can take several
-          // seconds, and without this the tab, workspace row, and Agents
-          // navigator all sit on the plain profile label until it resolves,
-          // even though the agent's own title from before the app closed was
-          // already known. `undefined` for a genuinely fresh start (see
-          // `seedTitle` above) — Clear has nothing to paint ahead of, and
-          // painting the old title would un-clear the tab it just reset.
-          title: seedTitle,
-          // `ctx.agents.reveal(id)` — from the Agents navigator, a command, a
-          // notification — activates the workspace and then calls this, so a
-          // kind-agnostic caller focuses this transcript without knowing it is
-          // one.
-          reveal: () => apiRef.current.setActive(),
-          // Lets the effect cleanup abort a connect that is still in the
-          // multi-step handshake (initialize → session/new or session/resume).
-          // Without this, re-running the effect mid-handshake (nonce bump,
-          // profile switch, unmount) leaves the spawned backend alive with no
-          // owner — the root cause of the ACP backend accumulation bug.
-          signal: abortController.signal,
-        })
-        .then((handle) => {
-          // A profile switch (or a closed panel) that lands mid-handshake still
-          // owes the agent process a kill — otherwise it orphans.
-          if (cancelled) {
-            handle.dispose();
-            return;
-          }
-          handleRef.current = handle;
-          // Paint prior turns before subscribing to live ones — the journal
-          // (RFC 0042), whether from a `resume` reconnect (no replay: this is
-          // the only record) or a `"journal-only"` degraded session.
-          setTranscript(seedFromJournal(handle.journal));
-          subs.push(
-            handle.onUpdate((update) => {
-              setTranscript((t) => applyUpdate(t, update));
-              if (update.kind === "usage_update" && update.usage) {
-                setUsage(update.usage);
+    // Sent unconditionally, and the handle's `systemPromptApplied` is
+    // deliberately not read: the pointer is an **optimization, not a
+    // requirement**. The host delivers it only to an agent the catalog
+    // records as honouring `_meta.systemPrompt.append` (claude alone) and
+    // drops it silently everywhere else — and every other agent still reaches
+    // the same tools through `render_ui`'s own description, so there is
+    // nothing to fall back to and nothing is paid where it does not land.
+    const systemPromptAppend = RENDER_UI_SYSTEM_PROMPT_POINTER;
+    ctx.agents.sessions
+      .connect(profileId, {
+        systemPromptAppend,
+        cwd,
+        resume,
+        // This panel's own workspace, never "whichever one is active": a
+        // background workspace's dock stays mounted, so a session connecting
+        // (or reconnecting) while the user is elsewhere would otherwise be
+        // filed under the workspace they are standing in — and would move
+        // again on the next restart, when it is restored from its panel's
+        // record. Caught by the restart-fidelity suite, 2026-09-10.
+        ...(workspaceId ? { workspaceId } : {}),
+        // The last title this session showed, painted immediately while
+        // reconnecting (RFC 0042) — `initialize` alone can take several
+        // seconds, and without this the tab, workspace row, and Agents
+        // navigator all sit on the plain profile label until it resolves,
+        // even though the agent's own title from before the app closed was
+        // already known. `undefined` for a genuinely fresh start (see
+        // `seedTitle` above) — Clear has nothing to paint ahead of, and
+        // painting the old title would un-clear the tab it just reset.
+        title: seedTitle,
+        // `ctx.agents.reveal(id)` — from the Agents navigator, a command, a
+        // notification — activates the workspace and then calls this, so a
+        // kind-agnostic caller focuses this transcript without knowing it is
+        // one.
+        reveal: () => apiRef.current.setActive(),
+        // Lets the effect cleanup abort a connect that is still in the
+        // multi-step handshake (initialize → session/new or session/resume).
+        // Without this, re-running the effect mid-handshake (nonce bump,
+        // profile switch, unmount) leaves the spawned backend alive with no
+        // owner — the root cause of the ACP backend accumulation bug.
+        signal: abortController.signal,
+      })
+      .then((handle) => {
+        // A profile switch (or a closed panel) that lands mid-handshake still
+        // owes the agent process a kill — otherwise it orphans.
+        if (cancelled) {
+          handle.dispose();
+          return;
+        }
+        handleRef.current = handle;
+        // Paint prior turns before subscribing to live ones — the journal
+        // (RFC 0042), whether from a `resume` reconnect (no replay: this is
+        // the only record) or a `"journal-only"` degraded session.
+        setTranscript(seedFromJournal(handle.journal));
+        subs.push(
+          handle.onUpdate((update) => {
+            setTranscript((t) => applyUpdate(t, update));
+            if (update.kind === "usage_update" && update.usage) {
+              setUsage(update.usage);
+            }
+          }),
+        );
+        subs.push(
+          handle.onPermission((request) => {
+            if (autoAcceptRef.current) {
+              const optionId = autoAcceptOptionId(request.options);
+              if (optionId !== undefined) {
+                request.respond(optionId);
+                return;
               }
-            }),
-          );
-          subs.push(
-            handle.onPermission((request) => {
-              if (autoAcceptRef.current) {
-                const optionId = autoAcceptOptionId(request.options);
-                if (optionId !== undefined) {
-                  request.respond(optionId);
-                  return;
-                }
-                // A genuine chooser (or no allow option at all) — nothing
-                // safe to guess, so it still surfaces below like normal.
-              }
-              setPermissions((prev) => [
-                ...prev,
-                { key: `p${++permissionSeq.current}`, request },
-              ]);
-            }),
-          );
-          subs.push(
-            // Auto Accept deliberately does **not** apply here (RFC 0047 is
-            // permission-only): there is no safe answer to invent for a
-            // question, and guessing would record words the user never said as
-            // the tool's answer.
-            handle.onElicitation((request) => {
-              setQuestions((prev) => [
-                ...prev,
-                {
-                  key: `q${++questionSeq.current}`,
-                  request,
-                  form: initialFormState(),
-                  activeId: request.questions[0]?.id ?? "",
-                  customChosen: new Set<string>(),
-                },
-              ]);
-            }),
-          );
-          setAgentName(handle.agentName);
-          setAgentId(handle.agentId);
-          setSessionId(handle.id);
-          setResumeOutcome(handle.resumeOutcome);
-          setCanList(handle.canList);
-          setConfigOptions(handle.configOptions);
-          subs.push(
-            handle.onConfigOptionsChanged(() =>
-              setConfigOptions(handle.configOptions),
-            ),
-          );
-          // Reassert this tab's last-known config choices — a resumed session
-          // is a *new* agent process with no memory of the mode/model the old
-          // one was left on (see `AcpChatPanelParams.configOptionValues`).
-          // Only for a value the fresh session still actually offers; an
-          // agent that rejects it lands in `deadConfigIds`, same as a live
-          // pick that fails.
-          const desiredConfig = params.configOptionValues;
-          if (desiredConfig) {
-            for (const opt of handle.configOptions) {
-              const want = desiredConfig[opt.id];
-              if (
-                want !== undefined &&
-                want !== opt.currentValue &&
-                opt.options.some((c) => c.value === want)
-              ) {
-                handle.setConfigOption(opt.id, want).catch(() => {
-                  setDeadConfigIds((prev) => new Set(prev).add(opt.id));
-                });
-              }
+              // A genuine chooser (or no allow option at all) — nothing
+              // safe to guess, so it still surfaces below like normal.
+            }
+            setPermissions((prev) => [
+              ...prev,
+              { key: `p${++permissionSeq.current}`, request },
+            ]);
+          }),
+        );
+        subs.push(
+          // Auto Accept deliberately does **not** apply here (RFC 0047 is
+          // permission-only): there is no safe answer to invent for a
+          // question, and guessing would record words the user never said as
+          // the tool's answer.
+          handle.onElicitation((request) => {
+            setQuestions((prev) => [
+              ...prev,
+              {
+                key: `q${++questionSeq.current}`,
+                request,
+                form: initialFormState(),
+                activeId: request.questions[0]?.id ?? "",
+                customChosen: new Set<string>(),
+              },
+            ]);
+          }),
+        );
+        setAgentName(handle.agentName);
+        setAgentId(handle.agentId);
+        setSessionId(handle.id);
+        setResumeOutcome(handle.resumeOutcome);
+        setCanList(handle.canList);
+        setConfigOptions(handle.configOptions);
+        subs.push(
+          handle.onConfigOptionsChanged(() =>
+            setConfigOptions(handle.configOptions),
+          ),
+        );
+        // Reassert this tab's last-known config choices — a resumed session
+        // is a *new* agent process with no memory of the mode/model the old
+        // one was left on (see `AcpChatPanelParams.configOptionValues`).
+        // Only for a value the fresh session still actually offers; an
+        // agent that rejects it lands in `deadConfigIds`, same as a live
+        // pick that fails.
+        const desiredConfig = params.configOptionValues;
+        if (desiredConfig) {
+          for (const opt of handle.configOptions) {
+            const want = desiredConfig[opt.id];
+            if (
+              want !== undefined &&
+              want !== opt.currentValue &&
+              opt.options.some((c) => c.value === want)
+            ) {
+              handle.setConfigOption(opt.id, want).catch(() => {
+                setDeadConfigIds((prev) => new Set(prev).add(opt.id));
+              });
             }
           }
-          setCommands(handle.commands);
-          subs.push(
-            handle.onCommandsChanged(() => setCommands(handle.commands)),
-          );
-          // Persist the identity to restore next time — keyed on the handle's
-          // own `sessionId`, which may not be what was asked for (`session/load`
-          // adopting a fresh id; a `startFresh` continuation deliberately
-          // keeping the original — see `session-restore.ts`).
-          apiRef.current.updateParameters(
-            panelStateAfterConnect(profileId, handle, cwd),
-          );
-          setPhase({ status: "ready" });
-        })
-        .catch((err: unknown) => {
-          if (!cancelled)
-            setPhase({ status: "error", message: errorMessage(err) });
-        });
-    })();
+        }
+        setCommands(handle.commands);
+        subs.push(handle.onCommandsChanged(() => setCommands(handle.commands)));
+        // Persist the identity to restore next time — keyed on the handle's
+        // own `sessionId`, which may not be what was asked for (`session/load`
+        // adopting a fresh id; a `startFresh` continuation deliberately
+        // keeping the original — see `session-restore.ts`).
+        apiRef.current.updateParameters(
+          panelStateAfterConnect(profileId, handle, cwd),
+        );
+        setPhase({ status: "ready" });
+      })
+      .catch((err: unknown) => {
+        if (!cancelled)
+          setPhase({ status: "error", message: errorMessage(err) });
+      });
 
     return () => {
       cancelled = true;

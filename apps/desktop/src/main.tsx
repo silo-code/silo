@@ -1,6 +1,3 @@
-// Must stay the first import: it sets a flag that OpenUI's auto-mounting
-// devtools widget reads at import time. See the module for why.
-import "./openui-devtools-off";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import {
