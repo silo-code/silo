@@ -1,5 +1,12 @@
 # @silo-code/sdk
 
+## [0.66.0](https://github.com/silo-code/silo/compare/sdk-v0.65.0...sdk-v0.66.0) (2026-12-11)
+
+
+### Features
+
+* **agents-chat-panel:** rich blocks an agent draws with render_ui (RFC 0067) ([#695](https://github.com/silo-code/silo/issues/695)) ([5aa79e1](https://github.com/silo-code/silo/commit/5aa79e17e34791c266a9d2ace1a4b0fec91f2e96))
+
 ## [0.65.0](https://github.com/silo-code/silo/compare/sdk-v0.64.0...sdk-v0.65.0) (2026-12-07)
 
 
