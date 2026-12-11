@@ -17,12 +17,19 @@
  * trusted built-in this extension is exempt from declaring it.
  */
 
+// First import on purpose: it sets the flag that suppresses OpenUI's
+// auto-mounting devtools widget before `@openuidev/react-lang` can evaluate.
+// See the module for the contract and why this placement is structural.
+import "./openui/devtools-off";
+import { lazy, Suspense } from "react";
 import type {
   DockPanelProps,
   Extension,
   ExtensionContext,
 } from "@silo-code/sdk";
 import { AcpChatPanel, type AcpChatPanelParams } from "./AcpChatPanel";
+import { OPENUI_PANEL_KIND, type OpenUiPanelParams } from "./openui/panel-kind";
+import { DEMO_SOURCE, DEMO_TITLE } from "./openui/demo-source";
 import type { ChatPanelExtensionAPI } from "./chat-panel-api";
 import {
   ChatPanelSettingsPanel,
@@ -64,8 +71,49 @@ function activate(ctx: ExtensionContext): ChatPanelExtensionAPI {
     }),
   );
 
+  // A rich block opened in its own tab (RFC 0067). Lazy for the same reason
+  // the inline block is: the OpenUI runtime loads only when a block is shown.
+  ctx.subscriptions.push(
+    ctx.registerDockPanelKind<OpenUiPanelParams>({
+      id: OPENUI_PANEL_KIND,
+      component: (props: DockPanelProps<OpenUiPanelParams>) => (
+        <Suspense fallback={null}>
+          <OpenUiPanel {...props} ctx={ctx} />
+        </Suspense>
+      ),
+    }),
+  );
+
+  // A way to see the component library without spending an agent turn on it
+  // (RFC 0067) — the fastest loop for judging a change to the components
+  // themselves, and the answer to "what can a block actually draw?".
+  ctx.subscriptions.push(
+    ctx.registerCommand({
+      id: "silo.agentsChatPanel.openRichUiDemo",
+      label: "Rich UI Blocks Demo",
+      run: () =>
+        ctx.layout.openPanel(
+          OPENUI_PANEL_KIND,
+          { source: DEMO_SOURCE, title: DEMO_TITLE },
+          { singleton: true },
+        ),
+    }),
+    // Silo has no command palette, so a command needs a surface to be
+    // reachable at all. View is where the other "open a panel" entries live
+    // (`core.openOutput` and friends), and this is one of those.
+    ctx.registerMenuItem({
+      id: "silo.agentsChatPanel.menu.openRichUiDemo",
+      menu: "view",
+      command: "silo.agentsChatPanel.openRichUiDemo",
+      group: "2_panels",
+      order: 20,
+    }),
+  );
+
   return { SettingsPanel: ChatPanelSettingsPanel };
 }
+
+const OpenUiPanel = lazy(() => import("./openui/OpenUiPanel"));
 
 export const extension: Extension<ChatPanelExtensionAPI> = {
   id: "silo.agents-chat-panel",

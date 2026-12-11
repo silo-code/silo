@@ -156,6 +156,7 @@ don't get a proposal at all — see below.
 | [0064](./0064-active-panel-state.md)                          | Active dock-panel state — `ctx.panels`, consistent `ctx.terminals` | 2026-10-15 | implemented |
 | [0065](./0065-side-panel-tab-display.md)                      | Side panel tab icons and per-tab display                           | 2026-11-06 | implemented |
 | [0066](./0066-verified-file-links.md)                         | Verified file links in Chat and Terminal                           | 2026-11-09 | implemented |
+| [0067](./0067-generative-ui-chat-blocks.md)                   | Rich UI blocks in the Chat transcript (generative UI)              | 2026-12-03 | implemented |
 | [0068](./0068-a-single-link-context-menu-surface.md)          | One `link` context-menu surface, not one per host                  | 2026-12-04 | implemented |
 | [0069](./0069-webview-page-actions.md)                        | A return channel from an embedded page, and `openChat()`           | 2026-12-07 | draft       |
 | [0070](./0070-silo-owned-agent-tools/proposal.md)             | Silo-owned agent tools — handoff now, spawned threads later        | 2026-12-07 | accepted    |

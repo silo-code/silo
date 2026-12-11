@@ -273,7 +273,10 @@ export type AgentPromptDelivery =
  * stdio), never a `--help` scan — `grok`'s `--help` mentions ACP as an *output
  * format* and would be a false positive.
  */
-export type AgentAcpLaunch = {
+export type AgentAcpLaunch = (
+  | { kind: "builtin"; args: string[] }
+  | { kind: "adapter"; package: string; version: string }
+) & {
   /**
    * Environment this agent needs to behave the same under ACP as it does in
    * its own TUI, merged *under* the profile's own `env` so a user can always
@@ -287,6 +290,24 @@ export type AgentAcpLaunch = {
    * agent's advertised tools, never infer it from docs.
    */
   env?: Readonly<Record<string, string>>;
+  /**
+   * This agent honours `_meta.systemPrompt` on `session/new` — the vendor
+   * channel for appending to its own system prompt (see
+   * `AcpNewSessionOptions.systemPromptAppend`).
+   *
+   * Opt-in per entry, and probe-established like every other field here: an
+   * agent that does not understand the key ignores it *silently*, so a
+   * hopeful send is indistinguishable from a working one. A caller that needs
+   * the text to actually land has to know, which is what this flag is for.
+   *
+   * There is **no fallback** behind it, and adding an agent does not need one:
+   * the flag gates an *optimization*, not a requirement (ADR 0060 amendment).
+   * Silo's rich UI blocks send a ~30-token pointer at the `render_ui` tools
+   * through this channel; an agent without the flag loses that nudge and
+   * nothing else, because every agent reaches the same tools through
+   * `render_ui`'s own description (RFC 0067).
+   */
+  systemPromptAppend?: boolean;
   /**
    * Whether this agent has been **observed** to honour the `mcpServers`
    * parameter on `session/new` — the only protocol-level way Silo can hand an
@@ -315,10 +336,7 @@ export type AgentAcpLaunch = {
    * See `docs/adding-a-coding-agent.md` for the recon a new agent must do.
    */
   mcpServers?: "verified";
-} & (
-  | { kind: "builtin"; args: string[] }
-  | { kind: "adapter"; package: string; version: string }
-);
+};
 
 /**
  * Host behavior for an agent's terminal/session handling that is not resume,

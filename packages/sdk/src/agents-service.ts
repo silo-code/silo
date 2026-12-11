@@ -1765,6 +1765,22 @@ export interface AgentSessionHandle {
    */
   readonly resumeOutcome: "new" | "resumed" | "journal-only";
   /**
+   * Whether {@link AgentSessionConnectOptions.systemPromptAppend} was
+   * actually delivered to this agent — `false` when none was asked for, when
+   * the catalog does not record this agent as honouring the channel, or when
+   * the session was resumed rather than created (a resumed context already
+   * has whatever its first connection established).
+   *
+   * `true` means the text is in the agent's system prompt and holds for the
+   * rest of the session. `false` means the agent was never told: treat it as
+   * a *capability* answer, not an error, and decide what that instruction's
+   * absence means — reach the agent another way (an MCP tool's description
+   * travels to any agent and is not conversation either), or accept that this
+   * session simply does not have it. Do not re-send the text as a prompt
+   * turn; that is the channel this field exists to avoid.
+   */
+  readonly systemPromptApplied: boolean;
+  /**
    * Prior turns to paint **before** subscribing to {@link onUpdate} — the
    * **transcript journal** (RFC 0042), read from disk. Empty when
    * {@link resumeOutcome} is `"new"` and nothing preceded this connection;
@@ -1989,6 +2005,36 @@ export interface AgentSessionConnectOptions {
    * AgentSessionHandle.resumeOutcome} for which path was taken.
    */
   resume?: AgentSessionRestore;
+  /**
+   * Text to append to the agent's **own system prompt** for this session,
+   * instead of to the conversation.
+   *
+   * Reach for this when a consumer needs to teach the agent something for the
+   * session's whole life. The alternative — prepending the text to the first
+   * prompt — makes it *the user's words* in every record downstream,
+   * including the agent's own session file, where a memory pipeline or a
+   * summarizer will read it back as something the user said.
+   *
+   * **Best effort, and you must check.** It travels in a vendor `_meta`
+   * field that an agent which does not understand it ignores in silence, so
+   * there is no error to catch. Read
+   * {@link AgentSessionHandle.systemPromptApplied} to find out whether it
+   * landed, and decide what a `false` means for what you were teaching —
+   * an unread flag is an assumption.
+   *
+   * The right answer to a `false` is usually **not** a conversational
+   * fallback: prepending the text to a turn is exactly the cost this option
+   * exists to avoid. Prefer a channel that is also not conversation — an MCP
+   * tool's own description reaches every agent that speaks MCP — and treat
+   * this option as an optimization layered on top of it. Silo's own rich UI
+   * blocks work that way: the palette lives in a tool, and this appends only
+   * a short pointer at it, so an agent that ignores the `_meta` key loses the
+   * nudge and nothing else.
+   *
+   * Ignored on a resumed session: the agent's context already carries
+   * whatever its first connection established.
+   */
+  systemPromptAppend?: string;
   /**
    * An {@link AbortSignal} that cancels the in-flight handshake. When
    * aborted, `connect()` disposes the spawned agent process and rejects with

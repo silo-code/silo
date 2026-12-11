@@ -1,0 +1,1735 @@
+/* Rich UI blocks (RFC 0067).
+ *
+ * Design tokens only — a block is themed like the transcript around it, and
+ * nothing here can be influenced by the agent: every class below is written
+ * by a component in `library.tsx`, never by model output.
+ *
+ * The visual system, in three rules:
+ *
+ * 1. **Layering, not slabs.** The block frames with a border over the
+ *    transcript's own background; the cards *inside* it carry the fill. A
+ *    filled outer box with flat children reads as one gray rectangle, which
+ *    is exactly what the first cut looked like.
+ * 2. **A real type scale.** Three sizes and three weights, all `em`-relative
+ *    so a block tracks `uiFontSize` like everything else. Labels are small,
+ *    wide-tracked and dim; values are large, tight and bright.
+ * 3. **Numbers are typeset.** Tabular figures everywhere a digit appears, and
+ *    numeric table columns right-aligned (see `table-align.ts`).
+ */
+
+.acp-openui {
+  --acp-openui-gutter: 14px;
+
+  display: flex;
+  align-items: flex-start;
+  margin: 0 0 10px;
+  border: 1px solid var(--silo-color-border);
+  border-radius: var(--silo-radius-md);
+  font-family: var(--silo-font-ui);
+  /* A point above the theme's base. The transcript's prose sits two above it
+     (`.acp-chat__message`), and a block at the bare base read as a notch
+     smaller than the paragraph around it. One point, not two: a block is
+     denser than prose and matching it exactly made tables and KPI rows look
+     oversized. Relative to the token, so it still tracks `uiFontSize`. */
+  font-size: calc(var(--silo-font-size-base) + 1px);
+  line-height: 1.45;
+  color: var(--silo-color-text);
+}
+
+.acp-openui__body {
+  flex: 1;
+  min-width: 0;
+  padding: var(--acp-openui-gutter);
+}
+
+.acp-openui__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px;
+}
+
+.acp-openui__source {
+  margin: 0;
+  padding: 2px 0;
+  font-family: var(--silo-font-mono);
+  font-size: var(--silo-font-size-sm);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--silo-color-text);
+}
+
+.acp-openui__errors {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  list-style: none;
+  font-size: var(--silo-font-size-sm);
+  color: var(--silo-color-warn);
+  background: var(--silo-color-bg);
+  border-radius: var(--silo-radius-sm);
+}
+
+/* The same block given a whole tab. No width cap: a KPI row and a wide table
+   should use the room, exactly as they do in a wide chat panel. */
+.acp-openui-panel {
+  height: 100%;
+  overflow: auto;
+  background: var(--silo-color-content-bg);
+  color: var(--silo-color-content-text);
+  font-family: var(--silo-font-ui);
+  font-size: calc(var(--silo-font-size-base) + 1px);
+  line-height: 1.45;
+}
+
+.acp-openui-panel__canvas {
+  padding: 22px 26px;
+}
+
+/* ====================================================================== */
+/* Shared primitives                                                       */
+/* ====================================================================== */
+
+/* The small, dim, wide-tracked label above every value in the system. One
+   class, so a chart title and a metric label are unmistakably the same rank. */
+.acp-openui__label {
+  font-size: 0.78em;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  /* `text`, not `text-lo`: a theme is free to take `text-lo` down to a hairline
+     gray (Core Dark's base is #3c3c3c), and a label nobody can read is not a
+     label. `text-lo` stays for values that merely accompany something. */
+  color: var(--silo-color-text);
+}
+
+/* Bar and progress share one track/fill pair so a chart bar and a completion
+   bar are the same object at two sizes. */
+/* The track is a lighter step of the fill's own hue, not a gray: blue-on-blue
+   is what makes a meter read as one object rather than a bar on a shelf. Both
+   come from the validated ramp in `chart-palette.ts`. */
+.acp-openui__track {
+  height: 0.6em;
+  min-width: 0;
+  background: var(--acp-seq-track);
+  border-radius: var(--silo-radius-sm);
+  overflow: hidden;
+}
+
+/* Square at the baseline, 4px rounded at the data end — the mark spec. A bar
+   rounded at both ends reads as floating free of its axis. */
+.acp-openui__fill {
+  height: 100%;
+  border-radius: 0 4px 4px 0;
+  background: var(--acp-seq-fill);
+  transition: width 240ms ease-out;
+}
+
+.acp-openui__track:has(> .acp-openui__fill:not([data-tone="neutral"])) {
+  background: var(--silo-color-bg-hover);
+}
+
+.acp-openui__fill[data-tone="positive"] {
+  background: var(--silo-color-ok);
+}
+
+.acp-openui__fill[data-tone="negative"] {
+  background: var(--silo-color-err);
+}
+
+.acp-openui__fill[data-tone="warning"] {
+  background: var(--silo-color-warn);
+}
+
+.acp-openui__fill[data-tone="info"] {
+  background: var(--silo-color-info);
+}
+
+.acp-openui__unit {
+  margin-left: 0.15em;
+  font-size: 0.85em;
+  color: var(--silo-color-text-lo);
+}
+
+/* ====================================================================== */
+/* Structure                                                               */
+/* ====================================================================== */
+
+.acp-openui__stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.acp-openui__stack[data-gap="tight"] {
+  gap: 7px;
+}
+
+.acp-openui__stack[data-gap="loose"] {
+  gap: 22px;
+}
+
+/* A horizontal Stack is a grid, not a flex row: a KPI row of three or four
+   cards then has *equal* columns that reflow to two-up and one-up on a
+   narrow dock, instead of each card sizing to its own content. */
+.acp-openui__stack[data-direction="horizontal"] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5em, 1fr));
+  /* `stretch`, so a card carrying a sparkline does not make its neighbours
+     look clipped — every card in the row is the height of the tallest. */
+  align-items: stretch;
+  column-gap: 10px;
+}
+
+.acp-openui__stack-item {
+  min-width: 0;
+}
+
+/* A row of buttons or pills should hug, not stretch across equal columns.
+   Matched on what the SDK kit actually renders — a `<button>`, and a span
+   carrying one of the `silo-badge-*` tone classes. */
+.acp-openui__stack[data-direction="horizontal"]:has(
+    > .acp-openui__stack-item > button
+  ),
+.acp-openui__stack[data-direction="horizontal"]:has(
+    > .acp-openui__stack-item > [class*="silo-badge"]
+  ) {
+  display: flex;
+  /* The base `.acp-openui__stack` is a column, and overriding only `display`
+     here left a button row stacked and centered. */
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.acp-openui__section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--silo-color-border);
+}
+
+.acp-openui__section-title {
+  margin: 0;
+  font-size: 0.78em;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--silo-color-text);
+}
+
+.acp-openui__section-item {
+  min-width: 0;
+}
+
+/* The first Section in a block sits right under the heading rule already
+   drawn by the header, so it should not draw a second one. */
+.acp-openui__heading + .acp-openui__stack-item .acp-openui__section,
+.acp-openui__stack-item:first-child > .acp-openui__section {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.acp-openui__heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.acp-openui__heading-text {
+  margin: 0;
+  font-size: 1.08em;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--silo-color-text-hi);
+}
+
+.acp-openui__heading-sub {
+  margin: 0;
+  font-size: var(--silo-font-size-sm);
+  color: var(--silo-color-text-lo);
+}
+
+.acp-openui__text {
+  margin: 0;
+  max-width: 78ch;
+}
+
+.acp-openui__divider {
+  margin: 2px 0;
+  border: 0;
+  border-top: 1px solid var(--silo-color-border);
+}
+
+/* ====================================================================== */
+/* Numbers                                                                 */
+/* ====================================================================== */
+
+.acp-openui__metric {
+  display: flex;
+  /* `flex-start`, not the default `stretch` — a stretched delta spanned the
+     whole card and read as a progress bar rather than a chip. */
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 3px;
+  height: 100%;
+  padding: 10px 12px;
+  background: var(--silo-color-bg);
+  border: 1px solid var(--silo-color-border);
+  border-radius: var(--silo-radius-sm);
+}
+
+.acp-openui__metric-value {
+  font-size: 1.55em;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--silo-color-text-hi);
+  font-variant-numeric: tabular-nums;
+}
+
+.acp-openui__metric-delta {
+  font-size: var(--silo-font-size-sm);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--silo-color-text-lo);
+}
+
+.acp-openui__metric-delta[data-tone="positive"] {
+  color: var(--silo-color-ok);
+}
+
+.acp-openui__metric-delta[data-tone="negative"] {
+  color: var(--silo-color-err);
+}
+
+.acp-openui__metric-delta[data-tone="warning"] {
+  color: var(--silo-color-warn);
+}
+
+.acp-openui__metric-delta[data-tone="info"] {
+  color: var(--silo-color-info);
+}
+
+.acp-openui__metric > .acp-openui__spark {
+  align-self: stretch;
+  margin-top: auto;
+  padding-top: 6px;
+}
+
+.acp-openui__metric-hint {
+  margin-top: 1px;
+  font-size: var(--silo-font-size-sm);
+  color: var(--silo-color-text-lo);
+}
+
+.acp-openui__kv {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  margin: 0;
+}
+
+.acp-openui__kv-row {
+  display: contents;
+}
+
+.acp-openui__kv-key {
+  font-size: var(--silo-font-size-sm);
+  color: var(--silo-color-text-lo);
+}
+
+.acp-openui__kv-val {
+  margin: 0;
+  font-size: var(--silo-font-size-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--silo-color-text-hi);
+  overflow-wrap: anywhere;
+}
+
+.acp-openui__kv-val[data-tone="positive"] {
+  color: var(--silo-color-ok);
+}
+
+.acp-openui__kv-val[data-tone="negative"] {
+  color: var(--silo-color-err);
+}
+
+.acp-openui__kv-val[data-tone="warning"] {
+  color: var(--silo-color-warn);
+}
+
+.acp-openui__progress {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.acp-openui__progress-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.acp-openui__progress-pct {
+  font-size: var(--silo-font-size-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--silo-color-text-hi);
+}
+
+.acp-openui__progress-caption {
+  font-size: var(--silo-font-size-sm);
+  color: var(--silo-color-text-lo);
+}
+
+/* ====================================================================== */
+/* Data                                                                    */
+/* ====================================================================== */
+
+/* The table scrolls inside its own box; the transcript never scrolls. */
+.acp-openui__table-wrap {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+.acp-openui__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--silo-font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.acp-openui__table-caption {
+  margin-bottom: 6px;
+  text-align: left;
+  font-size: 0.82em;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--silo-color-text-lo);
+}
+
+.acp-openui__table th {
+  padding: 4px 10px 6px;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  font-size: 0.9em;
+  white-space: nowrap;
+  color: var(--silo-color-text-lo);
+  border-bottom: 1px solid var(--silo-color-border-strong);
+}
+
+.acp-openui__table td {
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--silo-color-border);
+  color: var(--silo-color-text);
+}
+
+/* Zebra rather than a line per row alone — at six-plus rows it is what keeps
+   the eye on one record across a wide table. */
+.acp-openui__table tbody tr:nth-child(even) {
+  background: var(--silo-color-bg);
+}
+
+.acp-openui__table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.acp-openui__table th:first-child,
+.acp-openui__table td:first-child {
+  padding-left: 0;
+  color: var(--silo-color-text-hi);
+}
+
+.acp-openui__table th[data-align="right"],
+.acp-openui__table td[data-align="right"] {
+  text-align: right;
+}
+
+.acp-openui__table th[data-align="left"],
+.acp-openui__table td[data-align="left"] {
+  text-align: left;
+}
+
+.acp-openui__status {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.acp-openui__status-row {
+  display: grid;
+  grid-template-columns: auto max-content 1fr;
+  align-items: baseline;
+  gap: 8px;
+  font-size: var(--silo-font-size-sm);
+}
+
+.acp-openui__status-row svg {
+  align-self: center;
+  color: var(--silo-color-text-lo);
+}
+
+.acp-openui__status-row[data-status="ok"] svg {
+  color: var(--silo-color-ok);
+}
+
+.acp-openui__status-row[data-status="warn"] svg {
+  color: var(--silo-color-warn);
+}
+
+.acp-openui__status-row[data-status="error"] svg {
+  color: var(--silo-color-err);
+}
+
+.acp-openui__status-label {
+  color: var(--silo-color-text-hi);
+}
+
+.acp-openui__status-note {
+  color: var(--silo-color-text-lo);
+  min-width: 0;
+}
+
+/* ====================================================================== */
+/* Charts                                                                  */
+/* ====================================================================== */
+
+.acp-openui__chart {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0;
+}
+
+.acp-openui__bars {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.acp-openui__bar-row {
+  display: grid;
+  /* The label column caps at a fifth of the chart so one long filename can't
+     squeeze every bar into a stub. */
+  grid-template-columns: minmax(4em, 20%) 1fr max-content;
+  gap: 10px;
+  align-items: center;
+  padding: 1px 0;
+  font-size: var(--silo-font-size-sm);
+  border-radius: var(--silo-radius-sm);
+}
+
+.acp-openui__bar-row:hover {
+  background: var(--silo-color-bg-hover);
+}
+
+.acp-openui__bar-slot {
+  min-width: 0;
+}
+
+/* Capped thickness so the band keeps air around it, square at the baseline and
+   4px rounded at the data end — the mark spec. */
+.acp-openui__bar {
+  height: 0.72em;
+  max-height: 18px;
+  border-radius: 0 4px 4px 0;
+  background: var(--acp-seq-fill);
+  transition: width 240ms ease-out;
+}
+
+.acp-openui__bar-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--silo-color-text);
+}
+
+.acp-openui__bar-value {
+  font-variant-numeric: tabular-nums;
+  color: var(--silo-color-text-hi);
+}
+
+.acp-openui__chart-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.acp-openui__chart-total {
+  font-size: var(--silo-font-size-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--silo-color-text-hi);
+}
+
+/* A part-to-whole bar. Segments are separated by a 2px gap in whatever is
+   behind them rather than a stroke — the gap is the spacer; a border would
+   add ink that is not data. */
+.acp-openui__stackbar {
+  display: flex;
+  gap: 2px;
+  height: 1.45em;
+  border-radius: var(--silo-radius-sm);
+  overflow: hidden;
+}
+
+.acp-openui__stackbar-seg {
+  display: block;
+  min-width: 2px;
+  height: 100%;
+}
+
+/* Identity is never color alone: two or more series always carry a legend. */
+.acp-openui__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--silo-font-size-sm);
+  color: var(--silo-color-text);
+}
+
+.acp-openui__legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.acp-openui__swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  flex: none;
+}
+
+.acp-openui__legend-label {
+  color: var(--silo-color-text-hi);
+}
+
+.acp-openui__legend-val {
+  font-variant-numeric: tabular-nums;
+  color: var(--silo-color-text-lo);
+}
+
+.acp-openui__spark {
+  display: block;
+  width: 100%;
+  height: 1.6em;
+  margin-top: 3px;
+  overflow: visible;
+}
+
+.acp-openui__spark path {
+  fill: none;
+  stroke: var(--acp-seq-fill);
+  stroke-width: 1.5px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.acp-openui__line {
+  position: relative;
+}
+
+.acp-openui__line svg {
+  display: block;
+  width: 100%;
+  height: 5.5em;
+  overflow: visible;
+}
+
+.acp-openui__line-path {
+  fill: none;
+  stroke: var(--acp-seq-fill);
+  stroke-width: 2px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.acp-openui__line-area {
+  fill: var(--acp-seq-fill);
+  opacity: 0.1;
+  stroke: none;
+}
+
+.acp-openui__line-peak {
+  position: absolute;
+  top: 0;
+  right: 0;
+  font-size: var(--silo-font-size-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--silo-color-text-lo);
+}
+
+.acp-openui__line-axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--silo-font-size-sm);
+  color: var(--silo-color-text-lo);
+}
+
+/* ====================================================================== */
+/* Timeline, comparison                                                    */
+/* ====================================================================== */
+
+.acp-openui__timeline {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.acp-openui__tl-item {
+  display: grid;
+  grid-template-columns: auto max-content 1fr;
+  gap: 10px;
+  align-items: baseline;
+  padding-bottom: 10px;
+  font-size: var(--silo-font-size-sm);
+}
+
+/* The rail is the dot cell's own inset shadow, so it joins row to row with no
+   absolutely positioned line to keep in sync with the dot. */
+.acp-openui__tl-dot {
+  position: relative;
+  align-self: stretch;
+  width: 9px;
+  margin-left: 4px;
+  box-shadow: inset 1px 0 0 0 var(--silo-color-border-strong);
+}
+
+.acp-openui__timeline li:last-child {
+  padding-bottom: 0;
+}
+
+.acp-openui__timeline li:last-child .acp-openui__tl-dot {
+  box-shadow: none;
+}
+
+.acp-openui__tl-dot::before {
+  content: "";
+  position: absolute;
+  top: 0.25em;
+  left: -3.5px;
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--silo-color-text-lo);
+  outline: 2px solid var(--silo-color-content-bg);
+}
+
+.acp-openui__tl-item[data-tone="positive"] .acp-openui__tl-dot::before {
+  background: var(--silo-color-ok);
+}
+
+.acp-openui__tl-item[data-tone="negative"] .acp-openui__tl-dot::before {
+  background: var(--silo-color-err);
+}
+
+.acp-openui__tl-item[data-tone="warning"] .acp-openui__tl-dot::before {
+  background: var(--silo-color-warn);
+}
+
+.acp-openui__tl-when {
+  font-variant-numeric: tabular-nums;
+  color: var(--silo-color-text-lo);
+  white-space: nowrap;
+}
+
+.acp-openui__tl-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.acp-openui__tl-label {
+  color: var(--silo-color-text-hi);
+}
+
+.acp-openui__tl-detail {
+  color: var(--silo-color-text-lo);
+}
+
+.acp-openui__compare {
+  display: grid;
+  grid-template-columns: repeat(var(--acp-cols, 2), minmax(0, 1fr));
+  gap: 10px;
+}
+
+.acp-openui__compare-col {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 11px 13px;
+  background: var(--silo-color-bg);
+  border: 1px solid var(--silo-color-border);
+  border-radius: var(--silo-radius-sm);
+}
+
+/* The recommendation is marked by an edge, not a louder fill: a saturated
+   card would fight the charts above it for attention. */
+.acp-openui__compare-col[data-recommended] {
+  border-color: var(--silo-color-ok);
+  box-shadow: inset 2px 0 0 0 var(--silo-color-ok);
+}
+
+.acp-openui__compare-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.acp-openui__compare-name {
+  font-weight: 600;
+  color: var(--silo-color-text-hi);
+}
+
+.acp-openui__compare-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+}
+
+.acp-openui__compare-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 5px;
+  font-size: var(--silo-font-size-sm);
+  border-bottom: 1px solid var(--silo-color-border);
+}
+
+.acp-openui__compare-row:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.acp-openui__compare-row dt {
+  color: var(--silo-color-text-lo);
+}
+
+.acp-openui__compare-row dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--silo-color-text-hi);
+}
+
+.acp-openui__compare-note {
+  margin: 0;
+  font-size: var(--silo-font-size-sm);
+  color: var(--silo-color-text-lo);
+}
+
+/* ====================================================================== */
+/* Cards                                                                   */
+/* ====================================================================== */
+
+/* `auto-fit` alone packs as many columns as will fit, which on a wide panel
+   turned six cards into six 195px slivers with every fact wrapped to four
+   lines. The `max()` floor caps the count at `--acp-card-cols` while still
+   collapsing to fewer columns on a narrow dock. */
+.acp-openui__cards {
+  --acp-card-cols: 2;
+  --acp-card-gap: 10px;
+  --acp-card-min: 15em;
+
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(
+      max(
+        var(--acp-card-min),
+        (100% - (var(--acp-card-cols) - 1) * var(--acp-card-gap)) /
+          var(--acp-card-cols)
+      ),
+      1fr
+    )
+  );
+  gap: var(--acp-card-gap);
+}
+
+.acp-openui__cards[data-columns="three"] {
+  --acp-card-cols: 3;
+  --acp-card-min: 12em;
+}
+
+.acp-openui__cards-item {
+  min-width: 0;
+}
+
+.acp-openui__card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  background: var(--silo-color-bg);
+  border: 1px solid var(--silo-color-border);
+  border-radius: var(--silo-radius-md);
+}
+
+/* Tone rides the top edge, so a grid of cards can carry status without any
+   of them turning into a colored block. */
+.acp-openui__card[data-tone="positive"] {
+  box-shadow: inset 0 2px 0 0 var(--silo-color-ok);
+}
+
+.acp-openui__card[data-tone="negative"] {
+  box-shadow: inset 0 2px 0 0 var(--silo-color-err);
+}
+
+.acp-openui__card[data-tone="warning"] {
+  box-shadow: inset 0 2px 0 0 var(--silo-color-warn);
+}
+
+.acp-openui__card[data-tone="info"] {
+  box-shadow: inset 0 2px 0 0 var(--silo-color-info);
+}
+
+/* A fixed band, cropped — card images are repository assets of every shape,
+   and letting each one size itself would make a grid of cards ragged. */
+.acp-openui__card-img {
+  display: block;
+  width: 100%;
+  height: 7.5em;
+  object-fit: cover;
+  background: var(--silo-color-bg-hover);
+}
+
+.acp-openui__card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 12px;
+}
+
+.acp-openui__card-title {
+  font-weight: 600;
+  color: var(--silo-color-text-hi);
+}
+
+.acp-openui__card-sub {
+  font-size: var(--silo-font-size-sm);
+  color: var(--silo-color-text-lo);
+}
+
+.acp-openui__card-facts {
+  display: grid;
+  /* The label column is capped rather than `max-content`: one long label
+     otherwise takes the width the value needs. */
+  grid-template-columns: minmax(auto, 40%) 1fr;
+  gap: 2px 12px;
+  margin: 4px 0 0;
+  font-size: var(--silo-font-size-sm);
+}
+
+.acp-openui__card-facts > div {
+  display: contents;
+}
+
+.acp-openui__card-facts dt {
+  color: var(--silo-color-text-lo);
+}
+
+.acp-openui__card-facts dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  color: var(--silo-color-text-hi);
+  overflow-wrap: anywhere;
+}
+
+.acp-openui__card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+/* Pushed to the foot so buttons line up across a row of uneven cards. */
+.acp-openui__card-action {
+  margin-top: auto;
+  padding-top: 8px;
+}
+
+/* ====================================================================== */
+/* Emphasis                                                                */
+/* ====================================================================== */
+
+.acp-openui__callout {
+  --acp-callout-tone: var(--silo-color-info);
+
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 13px;
+  /* 8% of the tone over the card ground — enough to read as "this one is
+     different", nowhere near enough to fight the charts for attention. */
+  background: color-mix(
+    in srgb,
+    var(--acp-callout-tone) 8%,
+    var(--silo-color-bg)
+  );
+  border-left: 3px solid var(--acp-callout-tone);
+  border-radius: 0 var(--silo-radius-sm) var(--silo-radius-sm) 0;
+  font-size: var(--silo-font-size-sm);
+  color: var(--silo-color-text-hi);
+}
+
+.acp-openui__callout[data-tone="positive"] {
+  --acp-callout-tone: var(--silo-color-ok);
+}
+
+.acp-openui__callout[data-tone="negative"] {
+  --acp-callout-tone: var(--silo-color-err);
+}
+
+.acp-openui__callout[data-tone="warning"] {
+  --acp-callout-tone: var(--silo-color-warn);
+}
+
+.acp-openui__callout[data-tone="neutral"] {
+  --acp-callout-tone: var(--silo-color-border-strong);
+}
+
+.acp-openui__callout-title {
+  font-weight: 600;
+  color: var(--silo-color-text-hi);
+}
+
+.acp-openui__callout-text {
+  margin: 0;
+  max-width: 78ch;
+}
+
+.acp-openui__code {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.acp-openui__code pre {
+  margin: 0;
+  padding: 8px 10px;
+  background: var(--silo-color-bg);
+  border: 1px solid var(--silo-color-border);
+  border-radius: var(--silo-radius-sm);
+  font-family: var(--silo-font-mono);
+  font-size: var(--silo-font-size-sm);
+  line-height: 1.5;
+  overflow-x: auto;
+}
+
+/* ====================================================================== */
+/* Forms — the input half                                                  */
+/* ====================================================================== */
+
+/* The form's own system, in four rules:
+ *
+ * 1. **One field height.** Every control that is a box — text input, select,
+ *    date trigger, stepper, toggle row — is `--acp-field-h` tall, and the
+ *    chips and choice cards share it, so a row of mixed fields sits on one
+ *    baseline. Mixed heights were most of what made the first cut look plain.
+ * 2. **Small label, larger field.** The label is a notch smaller and a weight
+ *    heavier than the control it names, with a fixed gap between; the hint
+ *    is smaller again and dimmer. The same three ranks the metric cards use.
+ * 3. **Controls hug.** Compact fields lay out two across and a wide one
+ *    (chips, cards, the slider, a multi-line text) takes its own row; a chip
+ *    is as wide as its label; a submit button is as wide as its verb.
+ * 4. **Spacing from one scale.** Gaps are `em`-relative to the block, so the
+ *    whole form breathes with `uiFontSize` instead of some parts of it.
+ *
+ * No surface of its own. A form is almost always the whole block, and a
+ * filled card inside the block's own frame drew two nested boxes.
+ */
+
+.acp-openui__form {
+  --acp-field-h: 2.4em;
+  --acp-field-radius: var(--silo-radius-md);
+
+  display: flex;
+  flex-direction: column;
+  gap: 1.3em;
+}
+
+.acp-openui__form-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2em;
+}
+
+.acp-openui__form-title {
+  font-size: 1.08em;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--silo-color-text-hi);
+}
+
+.acp-openui__form-desc {
+  font-size: 0.9em;
+  color: var(--silo-color-text-lo);
+}
+
+/* Two columns at most, one on a narrow dock. The `max()` floor is the same
+   trick the card grid uses: `auto-fit` alone would pack four steppers into
+   one row on a wide tab. */
+.acp-openui__form-fields {
+  --acp-form-gap: 0.95em;
+
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(max(12em, (100% - var(--acp-form-gap)) / 2), 1fr)
+  );
+  gap: 1.1em var(--acp-form-gap);
+}
+
+.acp-openui__form-item {
+  min-width: 0;
+}
+
+.acp-openui__form-item:has(> .acp-openui__field[data-wide]) {
+  grid-column: 1 / -1;
+}
+
+/* The submit sits above a rule rather than floating at the end of the last
+   field, so the boundary between "answer this" and "send it" is drawn. Left
+   aligned: it is the form's main action, and a small button in the far
+   corner reads as a dismissal. Full size, not `sm`: it is the one button in
+   the block the user is being asked to press. */
+.acp-openui__form-actions {
+  display: flex;
+  justify-content: flex-start;
+  gap: 0.6em;
+  padding-top: 1.1em;
+  border-top: 1px solid var(--silo-color-border-strong);
+}
+
+.acp-openui__form-actions button {
+  border-radius: var(--acp-field-radius);
+}
+
+/* --- one field ----------------------------------------------------------- */
+
+.acp-openui__field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4em;
+  min-width: 0;
+}
+
+.acp-openui__field-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.6em;
+  min-height: 1.3em;
+}
+
+.acp-openui__field-label {
+  font-size: 0.86em;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--silo-color-text-hi);
+}
+
+.acp-openui__field-aside {
+  font-size: 0.9em;
+  font-variant-numeric: tabular-nums;
+  color: var(--silo-color-text-hi);
+}
+
+.acp-openui__field-hint {
+  font-size: 0.82em;
+  color: var(--silo-color-text-lo);
+}
+
+/* The kit's input and select, brought onto the field height and radius.
+   Scoped under the form so the override is specific, and additive — fill,
+   edge and text color stay the kit's. */
+.acp-openui__form .acp-openui__input {
+  height: var(--acp-field-h);
+  padding-top: 0;
+  padding-bottom: 0;
+  padding-left: 0.75em;
+  border-radius: var(--acp-field-radius);
+  font-size: 1em;
+}
+
+.acp-openui__form .acp-openui__select {
+  width: 100%;
+  padding-right: 1.8em;
+  /* The native arrow is drawn in the platform's own idea of a font and a
+     color; a chevron from the text color keeps a select in the same family
+     as the date trigger beside it. */
+  appearance: none;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--silo-color-text) 50%),
+    linear-gradient(135deg, var(--silo-color-text) 50%, transparent 50%);
+  background-position:
+    calc(100% - 1em) 50%,
+    calc(100% - 0.7em) 50%;
+  background-size: 0.3em 0.3em;
+  background-repeat: no-repeat;
+}
+
+.acp-openui__form .acp-openui__textarea {
+  min-height: calc(var(--acp-field-h) * 2.2);
+  padding: 0.55em 0.75em;
+  border-radius: var(--acp-field-radius);
+  font-size: 1em;
+}
+
+/* The box every hand-rolled control sits in — the same fill, edge, radius
+   and height as the kit input, so a stepper and a text field are the same
+   object with different insides. */
+.acp-openui__box {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: var(--acp-field-h);
+  padding: 0 0.3em 0 0.75em;
+  background: var(--silo-color-input-bg);
+  border: 1px solid var(--silo-color-input-border);
+  border-radius: var(--acp-field-radius);
+  color: var(--silo-color-input-text);
+  font: inherit;
+}
+
+/* --- chips (MultiChoiceField) ------------------------------------------- */
+
+/* Chips hug their own label and wrap. The grid this replaced auto-fitted
+   `minmax(13em, 1fr)`, which at panel width made five equal columns and
+   scattered six short options across the whole panel. */
+.acp-openui__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45em;
+}
+
+.acp-openui__chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  min-height: var(--acp-field-h);
+  padding: 0 1em 0 0.85em;
+  background: var(--silo-color-input-bg);
+  border: 1px solid var(--silo-color-input-border);
+  border-radius: 999px;
+  /* The size goes on the text, not the chip: `--acp-field-h` is in `em` and
+     resolves where it is used, so a chip set a notch smaller would also be
+     a notch shorter than the boxes beside it. */
+  font-weight: 500;
+  color: var(--silo-color-text);
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease;
+}
+
+.acp-openui__chip > span,
+.acp-openui__chip-check {
+  font-size: 0.93em;
+}
+
+.acp-openui__chip:hover {
+  border-color: var(--silo-color-border-strong);
+  color: var(--silo-color-text-hi);
+}
+
+/* Selected is a tint of the accent over the field fill, not the raw
+   accent: the raw accent is the primary button's color, and a row of five
+   chosen chips in it read as five buttons. */
+.acp-openui__chip[data-on] {
+  border-color: var(--silo-color-accent);
+  background: color-mix(
+    in srgb,
+    var(--silo-color-accent) 14%,
+    var(--silo-color-input-bg)
+  );
+  color: var(--silo-color-text-hi);
+}
+
+/* Visually hidden, still focusable and still a checkbox to a screen reader.
+   Zero size and no opacity rather than `display: none`, which would take it
+   out of the tab order and off the accessibility tree. */
+.acp-openui__chip input,
+.acp-openui__choice input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* The check appears only when selected, and holds its space the rest of the
+   time so a chip does not resize as it is toggled. */
+.acp-openui__chip-check {
+  flex: none;
+  visibility: hidden;
+  color: var(--silo-color-accent);
+}
+
+.acp-openui__chip[data-on] .acp-openui__chip-check {
+  visibility: visible;
+}
+
+/* The ring belongs on the chip or card, since the input it would land on is
+   a pixel — the one shared ring, re-homed, not a second style. */
+.acp-openui__chip:has(input:focus-visible),
+.acp-openui__choice:has(input:focus-visible) {
+  outline: 1px solid var(--silo-color-accent);
+  outline-offset: 2px;
+}
+
+/* --- choice cards (ChoiceField) ----------------------------------------- */
+
+/* Cards in a row, wrapping only when they must. */
+.acp-openui__choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10.5em, 1fr));
+  gap: 0.55em;
+}
+
+.acp-openui__choice {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.15em;
+  min-height: var(--acp-field-h);
+  padding: 0.6em 2em 0.6em 0.8em;
+  background: var(--silo-color-input-bg);
+  border: 1px solid var(--silo-color-input-border);
+  border-radius: var(--acp-field-radius);
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease;
+}
+
+.acp-openui__choice:hover {
+  border-color: var(--silo-color-border-strong);
+}
+
+.acp-openui__choice[data-on] {
+  border-color: var(--silo-color-accent);
+  background: color-mix(
+    in srgb,
+    var(--silo-color-accent) 10%,
+    var(--silo-color-input-bg)
+  );
+}
+
+.acp-openui__choice-title {
+  font-size: 0.93em;
+  font-weight: 500;
+  color: var(--silo-color-text-hi);
+}
+
+.acp-openui__choice-desc {
+  font-size: 0.84em;
+  line-height: 1.35;
+  color: var(--silo-color-text-lo);
+}
+
+/* The mark sits in the corner where a radio would, drawn only when chosen. */
+.acp-openui__choice-check {
+  position: absolute;
+  top: 0.7em;
+  right: 0.7em;
+  visibility: hidden;
+  color: var(--silo-color-accent);
+}
+
+.acp-openui__choice[data-on] .acp-openui__choice-check {
+  visibility: visible;
+}
+
+/* --- stepper (NumberField) ---------------------------------------------- */
+
+.acp-openui__stepper {
+  gap: 0.15em;
+  padding-right: 0.25em;
+}
+
+/* The number is a real input so it can be typed into; the native spinner is
+   hidden because the − and + beside it are the spinner, drawn at a size a
+   pointer can hit. */
+.acp-openui__stepper-input {
+  flex: 1;
+  min-width: 2em;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  outline: none;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  color: var(--silo-color-input-text);
+  appearance: textfield;
+}
+
+.acp-openui__stepper-input::-webkit-inner-spin-button,
+.acp-openui__stepper-input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+/* Square, flat, inside the box — the global button fill would draw two
+   pills inside a field. */
+.acp-openui__stepper-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.7em;
+  height: 1.7em;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: var(--silo-radius-sm);
+  color: var(--silo-color-text);
+  font-size: 1em;
+  line-height: 1;
+}
+
+.acp-openui__stepper-btn:hover:not(:disabled) {
+  background: var(--silo-color-bg-hover);
+  color: var(--silo-color-text-hi);
+}
+
+.acp-openui__stepper-btn:active:not(:disabled) {
+  background: var(--silo-color-bg-active);
+}
+
+/* --- toggle (ToggleField) ----------------------------------------------- */
+
+.acp-openui__toggle {
+  justify-content: space-between;
+  gap: 0.6em;
+  padding-right: 0.6em;
+  cursor: pointer;
+  user-select: none;
+}
+
+.acp-openui__toggle-state {
+  font-size: 0.93em;
+  color: var(--silo-color-text-lo);
+}
+
+.acp-openui__toggle[data-on] .acp-openui__toggle-state {
+  color: var(--silo-color-text-hi);
+}
+
+/* --- date (DateField) --------------------------------------------------- */
+
+.acp-openui__date {
+  position: relative;
+}
+
+/* A button wearing the field box: the global button fill, padding and
+   hover are all undone so it is a field that happens to open something. */
+.acp-openui__date-trigger {
+  width: 100%;
+  gap: 0.5em;
+  padding-right: 0.75em;
+  text-align: left;
+  cursor: pointer;
+}
+
+.acp-openui__date-trigger:hover:not(:disabled) {
+  background: var(--silo-color-input-bg);
+  border-color: var(--silo-color-border-strong);
+}
+
+.acp-openui__date-trigger:active:not(:disabled) {
+  background: var(--silo-color-input-bg);
+}
+
+.acp-openui__date-icon {
+  flex: none;
+  color: var(--silo-color-text-lo);
+}
+
+.acp-openui__date-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.acp-openui__date-trigger[data-empty] .acp-openui__date-text {
+  color: var(--silo-color-text-lo);
+}
+
+/* The calendar. A native popover, so the UA's top-layer defaults (inset 0,
+   auto margins, a solid border, Canvas colors) are all replaced; it is placed
+   from the trigger's rectangle by the component. The inline fallback hangs
+   under the field instead. */
+.acp-openui__cal {
+  position: fixed;
+  inset: auto;
+  width: 17.5em;
+  margin: 0;
+  padding: 0.6em;
+  overflow: visible;
+  background: var(--silo-color-input-bg);
+  border: 1px solid var(--silo-color-border-strong);
+  border-radius: var(--acp-field-radius);
+  /* Ink from the theme's own text color, not a literal black: a shadow the
+     light theme can see is one the dark theme cannot, and the other way
+     round. */
+  box-shadow: 0 10px 28px
+    color-mix(in srgb, var(--silo-color-content-text) 22%, transparent);
+  color: var(--silo-color-text);
+  font: inherit;
+  font-size: 1em;
+}
+
+.acp-openui__cal[data-inline] {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 10;
+}
+
+.acp-openui__cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4em;
+  margin-bottom: 0.4em;
+}
+
+.acp-openui__cal-month {
+  font-size: 0.93em;
+  font-weight: 600;
+  color: var(--silo-color-text-hi);
+}
+
+.acp-openui__cal-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.acp-openui__cal-row {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+
+.acp-openui__cal-dow {
+  padding: 0.2em 0 0.35em;
+  text-align: center;
+  font-size: 0.72em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--silo-color-text-lo);
+}
+
+/* A day: the global button undone to a flat square, then three states —
+   today has a ring, the selected day the accent fill, and a day outside the
+   month is dimmed but still there (the padding days are real dates). */
+.acp-openui__cal-day {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1;
+  min-height: 1.9em;
+  padding: 0;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--silo-radius-sm);
+  font-size: 0.93em;
+  font-variant-numeric: tabular-nums;
+  color: var(--silo-color-text-hi);
+  cursor: pointer;
+}
+
+.acp-openui__cal-day:hover:not(:disabled) {
+  background: var(--silo-color-bg-hover);
+}
+
+.acp-openui__cal-day:active:not(:disabled) {
+  background: var(--silo-color-bg-active);
+}
+
+.acp-openui__cal-day[data-outside] {
+  color: var(--silo-color-text-lo);
+}
+
+.acp-openui__cal-day[data-today] {
+  border-color: var(--silo-color-border-strong);
+}
+
+.acp-openui__cal-day[data-selected],
+.acp-openui__cal-day[data-selected]:hover:not(:disabled) {
+  background: var(--silo-button-primary-bg);
+  border-color: var(--silo-button-primary-bg);
+  color: var(--silo-button-primary-text);
+  font-weight: 600;
+}
+
+.acp-openui__cal-day:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* --- slider (RangeField) ------------------------------------------------ */
+
+/* Two real range inputs over one drawn track. The track is inset by half a
+   thumb on each side so its percentages line up with where the native thumb
+   actually centers — a native thumb travels from 0 to (width − thumb), not
+   across the full width. */
+.acp-openui__range {
+  --acp-thumb: 1.15em;
+  --acp-track-h: 0.3em;
+
+  position: relative;
+  padding: 0.45em 0 0;
+}
+
+.acp-openui__range-track {
+  position: absolute;
+  top: calc(0.45em + var(--acp-thumb) / 2 - var(--acp-track-h) / 2);
+  right: calc(var(--acp-thumb) / 2);
+  left: calc(var(--acp-thumb) / 2);
+  height: var(--acp-track-h);
+  background: var(--silo-color-border-strong);
+  border-radius: 999px;
+}
+
+.acp-openui__range-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--acp-lo, 0%);
+  right: calc(100% - var(--acp-hi, 100%));
+  background: var(--silo-color-accent);
+  border-radius: 999px;
+}
+
+/* Stacked, transparent, and deaf to the pointer except at the thumb — so the
+   upper input never swallows a drag meant for the lower one. */
+.acp-openui__range-input {
+  position: relative;
+  z-index: 2;
+  display: block;
+  width: 100%;
+  height: var(--acp-thumb);
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  pointer-events: none;
+  appearance: none;
+}
+
+.acp-openui__range-input + .acp-openui__range-input {
+  margin-top: calc(-1 * var(--acp-thumb));
+}
+
+.acp-openui__range-input[data-front] {
+  z-index: 3;
+}
+
+.acp-openui__range-input::-webkit-slider-runnable-track {
+  height: var(--acp-thumb);
+  background: transparent;
+}
+
+.acp-openui__range-input::-moz-range-track {
+  height: var(--acp-thumb);
+  background: transparent;
+}
+
+.acp-openui__range-input::-webkit-slider-thumb {
+  width: var(--acp-thumb);
+  height: var(--acp-thumb);
+  margin: 0;
+  background: var(--silo-color-input-bg);
+  border: 2px solid var(--silo-color-accent);
+  border-radius: 999px;
+  box-shadow: 0 1px 3px
+    color-mix(in srgb, var(--silo-color-content-text) 25%, transparent);
+  cursor: grab;
+  pointer-events: auto;
+  appearance: none;
+}
+
+.acp-openui__range-input::-moz-range-thumb {
+  width: var(--acp-thumb);
+  height: var(--acp-thumb);
+  box-sizing: border-box;
+  background: var(--silo-color-input-bg);
+  border: 2px solid var(--silo-color-accent);
+  border-radius: 999px;
+  cursor: grab;
+  pointer-events: auto;
+}
+
+.acp-openui__range-input:active::-webkit-slider-thumb {
+  cursor: grabbing;
+}
+
+.acp-openui__range-input:disabled::-webkit-slider-thumb {
+  cursor: default;
+}
+
+/* The one shared ring, moved from the input (which is an invisible strip
+   the width of the field — ringing it would outline the whole slider for
+   either handle) onto the thumb that actually has focus. Positive offset,
+   as the kit's switch does for the same reason: a round 1em thumb cannot
+   take an inset outline. */
+.acp-openui__range input.acp-openui__range-input:focus-visible {
+  outline: none;
+}
+
+.acp-openui__range-input:focus-visible::-webkit-slider-thumb {
+  outline: 1px solid var(--silo-color-accent);
+  outline-offset: 2px;
+}
+
+.acp-openui__range-input:focus-visible::-moz-range-thumb {
+  outline: 1px solid var(--silo-color-accent);
+  outline-offset: 2px;
+}
+
+.acp-openui__range-axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 0.15em;
+  font-size: 0.8em;
+  font-variant-numeric: tabular-nums;
+  color: var(--silo-color-text-lo);
+}
+
+.acp-openui__range-value {
+  font-weight: 600;
+}
