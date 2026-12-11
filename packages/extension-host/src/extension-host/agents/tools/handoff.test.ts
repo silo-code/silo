@@ -31,6 +31,13 @@ const TERMINAL = profile({
   launch: { interface: "terminal", command: "claude" },
 } as Partial<AgentProfile>);
 
+/** Unwrap a tool result: a bare string is success, the object form a refusal. */
+function out(r: unknown): { text: string; isError: boolean } {
+  return typeof r === "string"
+    ? { text: r, isError: false }
+    : (r as { text: string; isError: boolean });
+}
+
 const CALLER: AgentMcpCaller = {
   workspaceId: "ws_1",
   sessionId: "s1",
@@ -183,30 +190,31 @@ describe("runHandoff", () => {
     ["a non-string prompt", { prompt: 42 }],
   ])("refuses %s without opening anything", async (_case, args) => {
     const openPanel = vi.fn();
-    const text = await runHandoff(args, CALLER, deps({ openPanel }));
+    const r = out(await runHandoff(args, CALLER, deps({ openPanel })));
     expect(openPanel).not.toHaveBeenCalled();
-    expect(text).toBe(handoffText.noPrompt);
+    expect(r).toEqual({ text: handoffText.noPrompt, isError: true });
   });
 
   it("refuses an unknown agent and names the real ones", async () => {
     const openPanel = vi.fn();
-    const text = await runHandoff(
-      { prompt: "x", agent: "gpt" },
-      CALLER,
-      deps({ openPanel }),
+    const r = out(
+      await runHandoff(
+        { prompt: "x", agent: "gpt" },
+        CALLER,
+        deps({ openPanel }),
+      ),
     );
     expect(openPanel).not.toHaveBeenCalled();
-    expect(text).toContain("claude");
-    expect(text).toContain("codex");
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain("claude");
+    expect(r.text).toContain("codex");
   });
 
   it("refuses when no Chat profile exists at all", async () => {
-    const text = await runHandoff(
-      { prompt: "x" },
-      CALLER,
-      deps({ profiles: () => [] }),
+    const r = out(
+      await runHandoff({ prompt: "x" }, CALLER, deps({ profiles: () => [] })),
     );
-    expect(text).toBe(handoffText.noChatProfile);
+    expect(r).toEqual({ text: handoffText.noChatProfile, isError: true });
   });
 
   // R3. `openPanel` targets whichever dock is active now, and an agent's turn
@@ -214,14 +222,16 @@ describe("runHandoff", () => {
   it("refuses before opening when the caller's workspace is not active", async () => {
     const openPanel = vi.fn();
     const start = vi.fn();
-    const text = await runHandoff(
-      { prompt: "x" },
-      CALLER,
-      deps({ activeWorkspaceId: () => "ws_other", openPanel, start }),
+    const r = out(
+      await runHandoff(
+        { prompt: "x" },
+        CALLER,
+        deps({ activeWorkspaceId: () => "ws_other", openPanel, start }),
+      ),
     );
     expect(start).not.toHaveBeenCalled();
     expect(openPanel).not.toHaveBeenCalled();
-    expect(text).toBe(handoffText.wrongWorkspace);
+    expect(r).toEqual({ text: handoffText.wrongWorkspace, isError: true });
   });
 
   it("re-checks the workspace after resolving the profile", async () => {
@@ -242,7 +252,10 @@ describe("runHandoff", () => {
       }),
     });
     expect(openPanel).not.toHaveBeenCalled();
-    expect(text).toBe(handoffText.wrongWorkspace);
+    expect(out(text)).toEqual({
+      text: handoffText.wrongWorkspace,
+      isError: true,
+    });
   });
 
   it("passes the caller's workspace to the profile start, not the active one", async () => {
@@ -267,7 +280,10 @@ describe("runHandoff", () => {
         })),
       }),
     );
-    expect(text).toBe(handoffText.refused("no Chat panel is installed"));
+    expect(out(text)).toEqual({
+      text: handoffText.refused("no Chat panel is installed"),
+      isError: true,
+    });
   });
 
   it("refuses a cancelled start rather than opening an empty tab", async () => {
@@ -281,7 +297,8 @@ describe("runHandoff", () => {
       }),
     );
     expect(openPanel).not.toHaveBeenCalled();
-    expect(text).toMatch(/Nothing was handed off/);
+    expect(out(text).isError).toBe(true);
+    expect(out(text).text).toMatch(/Nothing was handed off/);
   });
 
   it("logs every outcome", async () => {

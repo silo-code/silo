@@ -1,6 +1,6 @@
 # Interface: AgentSessionConnectOptions
 
-Defined in: [packages/sdk/src/agents-service.ts:1937](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1937)
+Defined in: [packages/sdk/src/agents-service.ts:1953](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1953)
 
 **`Beta`**
 
@@ -14,7 +14,7 @@ Options for [AgentSessionsService.connect](AgentSessionsService.md#connect).
 optional cwd?: string;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:1939](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1939)
+Defined in: [packages/sdk/src/agents-service.ts:1955](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1955)
 
 **`Beta`**
 
@@ -28,7 +28,7 @@ Working directory for the agent. Defaults to the workspace folder.
 optional workspaceId?: string;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:1942](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1942)
+Defined in: [packages/sdk/src/agents-service.ts:1958](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1958)
 
 **`Beta`**
 
@@ -43,7 +43,7 @@ Which workspace the session belongs to (for
 optional title?: string;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:1960](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1960)
+Defined in: [packages/sdk/src/agents-service.ts:1976](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1976)
 
 **`Beta`**
 
@@ -71,7 +71,7 @@ title to show early.
 optional reveal?: () => void;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:1978](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1978)
+Defined in: [packages/sdk/src/agents-service.ts:1994](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1994)
 
 **`Beta`**
 
@@ -103,7 +103,7 @@ can honestly do for a session whose UI it does not own.
 optional resume?: AgentSessionRestore;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:1991](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L1991)
+Defined in: [packages/sdk/src/agents-service.ts:2007](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2007)
 
 **`Beta`**
 
@@ -118,13 +118,53 @@ works and there is no journal to fall back to. See [AgentSessionHandle.resumeOut
 
 ***
 
+### systemPromptAppend?
+
+```ts
+optional systemPromptAppend?: string;
+```
+
+Defined in: [packages/sdk/src/agents-service.ts:2037](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2037)
+
+**`Beta`**
+
+Text to append to the agent's **own system prompt** for this session,
+instead of to the conversation.
+
+Reach for this when a consumer needs to teach the agent something for the
+session's whole life. The alternative — prepending the text to the first
+prompt — makes it *the user's words* in every record downstream,
+including the agent's own session file, where a memory pipeline or a
+summarizer will read it back as something the user said.
+
+**Best effort, and you must check.** It travels in a vendor `_meta`
+field that an agent which does not understand it ignores in silence, so
+there is no error to catch. Read
+[AgentSessionHandle.systemPromptApplied](AgentSessionHandle.md#systempromptapplied) to find out whether it
+landed, and decide what a `false` means for what you were teaching —
+an unread flag is an assumption.
+
+The right answer to a `false` is usually **not** a conversational
+fallback: prepending the text to a turn is exactly the cost this option
+exists to avoid. Prefer a channel that is also not conversation — an MCP
+tool's own description reaches every agent that speaks MCP — and treat
+this option as an optimization layered on top of it. Silo's own rich UI
+blocks work that way: the palette lives in a tool, and this appends only
+a short pointer at it, so an agent that ignores the `_meta` key loses the
+nudge and nothing else.
+
+Ignored on a resumed session: the agent's context already carries
+whatever its first connection established.
+
+***
+
 ### signal?
 
 ```ts
 optional signal?: AbortSignal;
 ```
 
-Defined in: [packages/sdk/src/agents-service.ts:2006](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2006)
+Defined in: [packages/sdk/src/agents-service.ts:2052](https://github.com/silo-code/silo/blob/main/packages/sdk/src/agents-service.ts#L2052)
 
 **`Beta`**
 

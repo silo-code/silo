@@ -62,6 +62,13 @@ export function buildClaudeAgentDefinition(
         // is looking.
         CLAUDE_CODE_ARTIFACT_AUTO_OPEN: "0",
       },
+      // Probed live against this pinned version (2026-12-04): a `session/new`
+      // carrying `_meta.systemPrompt.append` with an instruction produced the
+      // instructed answer on the next `session/prompt`. The adapter forwards
+      // an object's preset options while locking the preset to `claude_code`
+      // (`acp-agent.js`), so `append` composes with Claude Code's own prompt
+      // rather than replacing it.
+      systemPromptAppend: true,
     },
     activityDetectors: [detectClaudeCode],
     resume: {

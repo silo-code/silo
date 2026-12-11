@@ -1285,16 +1285,20 @@ _Avoid_: Terminal id (a different, always-present identifier), Agent id
 (prefer Catalog Agent id, e.g. `"claude"`, for the stable catalog key)
 
 **Agent Tool** (RFC 0070, ADR 0061):
-A tool **Silo** offers an agent, as opposed to one the agent brought with it.
-Named `silo_*` and served over MCP from the **Agent MCP Endpoint** below. The
-distinction that matters: the agent's own tools act on the world (files,
-commands), while an Agent Tool acts on **Silo** — opening a tab, seeding a
-session, rendering a block. Note the direction of the arrow: the agent is the
-_caller_ here, which is the opposite of every other `ctx`-shaped capability in
-this glossary.
+A tool **Silo** offers an agent, as opposed to one the agent brought with it —
+served over MCP from the **Agent MCP Endpoint** below. The distinction that
+matters: the agent's own tools act on the world (files, commands), while an
+Agent Tool acts on **Silo** — opening a tab, seeding a session, rendering a
+**Rich Block**. Note the direction of the arrow: the agent is the _caller_
+here, which is the opposite of every other `ctx`-shaped capability in this
+glossary. Each tool is named for what it does (`render_ui`, `render_ui_help`,
+`silo_echo`), since the agent namespaces the server for the user anyway
+(`mcp__silo__render_ui`) and a `silo_` on every name repeats it.
 _Avoid_: MCP tool (ambiguous — the user's own MCP servers also serve those);
 "Silo's tools" for the design-system kit (that is the **Kit**, under Platform
-Architecture)
+Architecture); **Silo tool** (the informal alias used in code comments and in
+ADR 0061 — same concept, but prefer the glossary's term in docs and in new
+prose, since "Silo tool" reads as "a tool for working on Silo")
 
 **Agent MCP Endpoint**:
 The loopback HTTP server Silo runs so a Chat session's agent can call an Agent
@@ -1305,18 +1309,16 @@ host state.
 _Avoid_: MCP server (reserve for a server the _user_ configured, which Silo
 consumes rather than serves); tool server
 
-**Tool Gate** — _the thing Silo deliberately does not have_ (ADR 0061):
-A consent step of Silo's own before an **Agent Tool** runs. Built, then
-**withdrawn**, and the term is kept so it is not reinvented: an MCP tool call is
-synchronous with a hard 60s ceiling on Cursor, so it cannot wait for a human,
-and the version that tried answered the agent with a transport error while the
-prompt was still on screen. An Agent Tool is therefore an ordinary tool,
-governed by the **agent's own** permission model. The gap that accepts is
-recorded in ADR 0061: claude and copilot ask per call, codex, cursor and
-opencode ask nothing and have no setting to switch on. A tool that spends money
-or writes files reopens the decision.
-_Avoid_: Permission request (that is the agent asking Silo — the other
-direction); approval prompt; using this term for anything shipping today
+**Tool Gate** — _withdrawn, kept so the name is not reused_:
+A Silo-owned consent step before an **Agent Tool** runs. Built and then
+**dropped the same day** (ADR 0061's amendment, 2026-12-08): an MCP
+`tools/call` is synchronous with a hard vendor ceiling, so it cannot wait for a
+person, which makes the shape unbuildable rather than mistunable. An Agent Tool
+is now an ordinary tool, governed by the **agent's own** permission model, and
+Silo raises no prompt of its own. The accepted gap: claude and copilot ask per
+call, while codex, cursor and opencode ask nothing at all.
+_Avoid_: using this term for anything current; "Silo asks first" (it does not);
+Permission request (that is the agent asking Silo — the other direction)
 
 **Handoff** (`silo_handoff`, RFC 0070 phase 2a):
 An **Agent Tool** that opens a new Chat tab with text already in its composer,
@@ -1330,6 +1332,19 @@ cap or completion route.
 _Avoid_: Delegation, subagent, spawn (those are the Spawned Thread, which
 prompts a model unattended); "transfer" (that is RFC 0060's session transfer, a
 different thing)
+
+**Rich Block** (RFC 0067):
+A visual the agent composed — chart, table, metric row, status list, form —
+rendered inline in a Chat transcript from Silo's own components, and openable
+in its own center-dock tab. Written by the agent in **OpenUI Lang** and passed
+to the `render_ui` **Agent Tool**; the panel draws it from the call's streaming
+_input_, so a block appears as the agent asks for it rather than after a round
+trip. One name for the artifact, whichever route produced it (a tagged
+`openui-lang` fence still renders as a fallback).
+_Avoid_: **visual block** (what the agent-facing palette calls it, on purpose —
+"visual" is the word that makes a model reach for it; Silo's own code and docs
+say Rich Block); bare "block" (collides with a prompt's **content block**);
+"generative UI" (the technique, not the thing on screen); widget, card
 
 ### File Links
 

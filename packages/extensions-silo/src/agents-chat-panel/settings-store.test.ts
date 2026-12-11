@@ -66,7 +66,9 @@ describe("chatPanelSettingsService", () => {
     chatPanelSettingsService.set({ confirmBeforeClear: false });
 
     expect(values.get("confirmBeforeClearSession")).toBe(false);
-    expect(seen).toHaveBeenCalledWith({ confirmBeforeClear: false });
+    expect(seen).toHaveBeenCalledWith({
+      confirmBeforeClear: false,
+    });
   });
 
   it("picks up a value that hydrates after activate()", () => {
@@ -78,7 +80,9 @@ describe("chatPanelSettingsService", () => {
     hydrate("confirmBeforeClearSession", false);
 
     expect(chatPanelSettingsService.getState().confirmBeforeClear).toBe(false);
-    expect(seen).toHaveBeenCalledWith({ confirmBeforeClear: false });
+    expect(seen).toHaveBeenCalledWith({
+      confirmBeforeClear: false,
+    });
   });
 
   it("falls back to the default on garbage in storage", () => {

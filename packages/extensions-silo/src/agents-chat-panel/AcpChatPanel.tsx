@@ -68,6 +68,8 @@ import {
   type MouseEvent,
   type ReactNode,
   type RefObject,
+  lazy,
+  Suspense,
 } from "react";
 import {
   ArrowRight,
@@ -174,6 +176,9 @@ import {
 } from "./ClearSessionDialog";
 import { ResumeSessionDialog } from "./ResumeSessionDialog";
 import { chatPanelSettingsService } from "./settings-store";
+import { OpenUiHostContext, type OpenUiHost } from "./openui/host-context";
+import { loadImage as loadBlockImage } from "./openui/image-source";
+import { OPENUI_PANEL_KIND } from "./openui/panel-kind";
 import {
   caretOnFirstLine,
   caretOnLastLine,
@@ -266,6 +271,11 @@ import {
 import { CopyButton } from "./CopyButton";
 import { PromptBubble } from "./PromptBubble";
 import { TranscriptMarkdown } from "./TranscriptMarkdown";
+import { isRenderUiCall, renderUiSource } from "./openui/render-ui-call";
+import { SILO_TOOLS_SYSTEM_PROMPT_POINTER } from "./silo-tools-pointer";
+/** Same lazy boundary `TranscriptMarkdown` uses — the OpenUI runtime is
+ *  heavy and most transcripts never draw a block. */
+const OpenUiBlock = lazy(() => import("./openui/OpenUiBlock"));
 import {
   ChatLinkSpan,
   ChatLinkVerifyContext,
@@ -917,6 +927,22 @@ function renderTranscriptEntry(
     );
   }
   if (entry.type === "tool") {
+    // A `render_ui` call is a rich block, not a tool row (RFC 0067/0070).
+    // Rendered from the call's **input**, which lands on the opening frame —
+    // so the block appears as the agent asks for it, and does not depend on a
+    // result that may never arrive (see `openui/render-ui-call.ts`).
+    const renderUi = isRenderUiCall(entry.title)
+      ? renderUiSource(entry.rawInput)
+      : undefined;
+    if (renderUi !== undefined) {
+      return (
+        <div key={entry.key} className="acp-chat__message" data-role="agent">
+          <Suspense fallback={null}>
+            <OpenUiBlock source={renderUi} />
+          </Suspense>
+        </div>
+      );
+    }
     const diffs = entry.diffs ?? [];
     const hideInput = diffs.length > 0 && toolInputIsDiffOnly(entry.rawInput);
     const inputText = hideInput ? undefined : formatToolInput(entry.rawInput);
@@ -2035,8 +2061,24 @@ export function AcpChatPanel({
     const restoreSessionId = restart?.sessionId ?? params.sessionId;
     const resume = restoreOptionFor(restoreSessionId, restart?.intent ?? null);
 
-    void ctx.agents.sessions
+    // Rich UI blocks (RFC 0067): the component library is taught through the
+    // agent's **system prompt** rather than the conversation, where it would
+    // be recorded as the user's own words in every downstream transcript —
+    // the agent's own session file included. A ~30-token pointer at the
+    // `render_ui` tools; the agent pulls the ~4,000-token palette itself, via
+    // `render_ui_help`, only if it decides to draw.
+    //
+    // Sent unconditionally, and the handle's `systemPromptApplied` is
+    // deliberately not read: the pointer is an **optimization, not a
+    // requirement**. The host delivers it only to an agent the catalog
+    // records as honouring `_meta.systemPrompt.append` (claude alone) and
+    // drops it silently everywhere else — and every other agent still reaches
+    // the same tools through their own descriptions, so there is nothing to
+    // fall back to and nothing is paid where it does not land.
+    const systemPromptAppend = SILO_TOOLS_SYSTEM_PROMPT_POINTER;
+    ctx.agents.sessions
       .connect(profileId, {
+        systemPromptAppend,
         cwd,
         resume,
         // This panel's own workspace, never "whichever one is active": a
@@ -2397,6 +2439,83 @@ export function AcpChatPanel({
   }, [ctx, cwd]);
 
   // --- sending -------------------------------------------------------------
+  // Whether this *session* has been taught the component library (RFC 0067).
+  /**
+   * Deliver one prompt turn: append the user's entry, send it, and settle the
+   * turn. Nothing is added to what the user typed.
+   *
+   * Extracted from `send` so a **form submit inside a rich block** (RFC 0067)
+   * reaches exactly the same path. A form's answers are a turn like any
+   * other — the alternative was a second, drifting copy of the priming and
+   * turn-settling logic for a caller that is not the composer.
+   */
+  const deliverPrompt = useCallback(
+    async (text: string, files: readonly Attachment[]) => {
+      const handle = handleRef.current;
+      if (!handle) return;
+      // Predicted before the append below runs (RFC 0043 finding 1) — this
+      // turn's footer is keyed to the user message's own entry key.
+      turnStartRef.current = {
+        key: nextEntryKey(transcript),
+        startedAt: Date.now(),
+      };
+      setTranscript((t) =>
+        appendUserMessage(
+          t,
+          text,
+          files.map((f) => f.name),
+        ),
+      );
+      setBusy(true);
+      // Nothing is added to the user's turn. Rich UI blocks (RFC 0067) reach
+      // the agent as MCP tools, and the nudge toward them rides the *system*
+      // prompt — so what goes on the wire is what the user typed, and a
+      // transcript ingested elsewhere is not five pages of component docs
+      // attributed to them.
+      const wireText = text;
+      const blocks: AgentPromptBlock[] = [
+        ...files.map(
+          (f): AgentPromptBlock => ({
+            type: "resource_link",
+            uri: f.uri,
+            name: f.name,
+          }),
+        ),
+        ...(wireText ? [{ type: "text" as const, text: wireText }] : []),
+      ];
+      try {
+        const { stopReason } = await handle.prompt(blocks);
+        const notice = stopReasonNotice(stopReason);
+        if (notice) {
+          setTranscript((t) => appendNotice(t, notice.tone, notice.text));
+        }
+      } catch (err) {
+        setTranscript((t) => appendNotice(t, "error", errorMessage(err)));
+      } finally {
+        // The panel may have been torn down mid-turn; the state setters are
+        // no-ops then, but `busy` must not be left stuck for a live one.
+        if (handleRef.current === handle) setBusy(false);
+        // Whatever ended the turn — success, an error like the upstream
+        // connection dropping while a permission request sat unanswered, or a
+        // cancel — any tool call still mid-flight gets no final update from a
+        // dead stream, and any permission request or question from it can no
+        // longer be answered into anything. Only one turn runs at a time, so
+        // all three are unconditionally this turn's own leftovers, not a later
+        // one's.
+        setTranscript((t) => closeDanglingTools(t));
+        setPermissions([]);
+        setQuestions([]);
+        const started = turnStartRef.current;
+        if (started) {
+          const durationMs = Date.now() - started.startedAt;
+          setTurnDurations((prev) => ({ ...prev, [started.key]: durationMs }));
+          turnStartRef.current = null;
+        }
+      }
+    },
+    [transcript],
+  );
+
   const send = useCallback(async () => {
     const handle = handleRef.current;
     const text = draft.trim();
@@ -2447,59 +2566,7 @@ export function AcpChatPanel({
     setDraft("");
     setHistoryNav(NOT_NAVIGATING_HISTORY);
     setAttachments([]);
-    // Predicted before the append below runs (RFC 0043 finding 1) — this
-    // turn's footer is keyed to the user message's own entry key.
-    turnStartRef.current = {
-      key: nextEntryKey(transcript),
-      startedAt: Date.now(),
-    };
-    setTranscript((t) =>
-      appendUserMessage(
-        t,
-        text,
-        files.map((f) => f.name),
-      ),
-    );
-    setBusy(true);
-    const blocks: AgentPromptBlock[] = [
-      ...files.map(
-        (f): AgentPromptBlock => ({
-          type: "resource_link",
-          uri: f.uri,
-          name: f.name,
-        }),
-      ),
-      ...(text ? [{ type: "text" as const, text }] : []),
-    ];
-    try {
-      const { stopReason } = await handle.prompt(blocks);
-      const notice = stopReasonNotice(stopReason);
-      if (notice) {
-        setTranscript((t) => appendNotice(t, notice.tone, notice.text));
-      }
-    } catch (err) {
-      setTranscript((t) => appendNotice(t, "error", errorMessage(err)));
-    } finally {
-      // The panel may have been torn down mid-turn; the state setters are
-      // no-ops then, but `busy` must not be left stuck for a live one.
-      if (handleRef.current === handle) setBusy(false);
-      // Whatever ended the turn — success, an error like the upstream
-      // connection dropping while a permission request sat unanswered, or a
-      // cancel — any tool call still mid-flight gets no final update from a
-      // dead stream, and any permission request or question from it can no
-      // longer be answered into anything. Only one turn runs at a time, so
-      // all three are unconditionally this turn's own leftovers, not a later
-      // one's.
-      setTranscript((t) => closeDanglingTools(t));
-      setPermissions([]);
-      setQuestions([]);
-      const started = turnStartRef.current;
-      if (started) {
-        const durationMs = Date.now() - started.startedAt;
-        setTurnDurations((prev) => ({ ...prev, [started.key]: durationMs }));
-        turnStartRef.current = null;
-      }
-    }
+    await deliverPrompt(text, files);
   }, [
     draft,
     busy,
@@ -2511,6 +2578,7 @@ export function AcpChatPanel({
     canList,
     requestReset,
     requestResume,
+    deliverPrompt,
   ]);
 
   const answer = useCallback((pending: PendingPermission, optionId: string) => {
@@ -2757,6 +2825,29 @@ export function AcpChatPanel({
   useEffect(() => {
     if (inputEnabled) focusComposer();
   }, [inputEnabled, focusComposer]);
+
+  // What a rendered rich block can ask of this panel (RFC 0067): a tab of its
+  // own, and a `@ToAssistant` message — which lands in the composer rather
+  // than being sent, so the user sees what a button is about to say.
+  const openUiHost = useMemo<OpenUiHost>(
+    () => ({
+      scheme: ctx.theme.resolve(themeState.activeId).colorScheme,
+      openInTab: (source, title) =>
+        ctx.layout.openPanel(OPENUI_PANEL_KIND, { source, title, workspaceId }),
+      toAssistant: (message) => {
+        setDraft(message);
+        setHistoryNav(NOT_NAVIGATING_HISTORY);
+        focusComposer();
+      },
+      // `cwd` is this panel's own working directory, which is the only root a
+      // block may read an image from (RFC 0067).
+      loadImage: (relativePath) => loadBlockImage(relativePath, cwd, ctx.files),
+      submitForm: (message) => {
+        void deliverPrompt(message, []);
+      },
+    }),
+    [ctx, cwd, deliverPrompt, focusComposer, themeState.activeId],
+  );
 
   const continueInNewSession = useCallback(() => {
     const target = params.sessionId ?? sessionId;
@@ -3874,287 +3965,288 @@ export function AcpChatPanel({
   return (
     // Every link span below reads its verifier from here — the one place that
     // has `ctx.files` and this session's working directory (RFC 0066).
-    <ChatLinkVerifyContext.Provider value={verifyChatLink}>
-      <div
-        className="acp-chat"
-        ref={rootRef}
-        onClick={onPanelClick}
-        onKeyDown={onPanelKeyDown}
-      >
-        {/* Wraps the scroller purely to give the Prompt Rail a containing block
+    <OpenUiHostContext.Provider value={openUiHost}>
+      <ChatLinkVerifyContext.Provider value={verifyChatLink}>
+        <div
+          className="acp-chat"
+          ref={rootRef}
+          onClick={onPanelClick}
+          onKeyDown={onPanelKeyDown}
+        >
+          {/* Wraps the scroller purely to give the Prompt Rail a containing block
             that is exactly the transcript area. `.acp-chat` would be the wrong
             anchor — it includes the composer, and the rail would run underneath
             it. The flex sizing chain is unchanged: this takes the growth the
             scroller had, and the scroller keeps its own inside. */}
-        <div className="acp-chat__transcript">
-          <div
-            className="acp-chat__scroller"
-            ref={scrollerRef}
-            onScroll={onScroll}
-            onClick={onTranscriptClick}
-            onContextMenu={onTranscriptContextMenu}
-          >
-            {phase.status === "error" ? (
-              <div className="acp-chat__notice">
-                <EmptyState
-                  title={`Could not start ${profile?.label ?? "the agent"}`}
-                  description={phase.message}
-                  action={
-                    <Button onClick={() => setNonce((n) => n + 1)}>
-                      Retry
-                    </Button>
-                  }
-                />
-              </div>
-            ) : null}
+          <div className="acp-chat__transcript">
+            <div
+              className="acp-chat__scroller"
+              ref={scrollerRef}
+              onScroll={onScroll}
+              onClick={onTranscriptClick}
+              onContextMenu={onTranscriptContextMenu}
+            >
+              {phase.status === "error" ? (
+                <div className="acp-chat__notice">
+                  <EmptyState
+                    title={`Could not start ${profile?.label ?? "the agent"}`}
+                    description={phase.message}
+                    action={
+                      <Button onClick={() => setNonce((n) => n + 1)}>
+                        Retry
+                      </Button>
+                    }
+                  />
+                </div>
+              ) : null}
 
-            {/* Off screen, the transcript renders no rows at all.
-             *
-             * Not a paint optimization — the browser already skips painting a
-             * hidden dock. This is about **render-tree size**, which is the second
-             * of the two factors behind RFC 0050's stall:
-             *
-             *  1. Once the WebContent process crosses WebKit's memory-pressure
-             *     threshold (measured cliff 1.5-1.8 GB), WebKit's pressure handler
-             *     starts dropping the style resolver and inline-layout caches. That
-             *     invalidates style and layout for the **entire document**, on
-             *     WebKit's own timer, with no JavaScript involved.
-             *  2. The cost of each of those is proportional to the whole document's
-             *     render tree — 390 ms at 87k nodes versus 52 ms at 698.
-             *
-             * `CenterDock` keeps every warmed workspace's dock in that one
-             * document, and a real transcript is ~15,000 nodes, so N warmed
-             * workspaces multiply factor 2 by N. Rendering only the on-screen
-             * transcript keeps the tree at one transcript's worth no matter how
-             * many workspaces are warm.
-             *
-             * Safe to drop the rows because **the panel does not unmount** — this
-             * is the same component, returning fewer children. `transcript.entries`
-             * stays in memory, so there is no re-seed from the journal, no second
-             * fold, and no entry-identity churn. The only thing DOM detachment
-             * costs is `scrollTop`, which this panel already stores twice over
-             * (`liveScrollRef` plus `params.scrollTop` in its `DockPanelRecord`)
-             * and already re-asserts on every transition back on screen — see the
-             * scroll-restore design comment above.
-             *
-             * Terminals are deliberately untouched: this is why the fix lives here
-             * and not in `CenterDock`. Unmounting a whole dock would force an xterm
-             * refit, which is the very thing the warmed-dock design exists to avoid.
-             */}
-            {/* Stands in for the turns above the tail, at their measured height, so
+              {/* Off screen, the transcript renders no rows at all.
+               *
+               * Not a paint optimization — the browser already skips painting a
+               * hidden dock. This is about **render-tree size**, which is the second
+               * of the two factors behind RFC 0050's stall:
+               *
+               *  1. Once the WebContent process crosses WebKit's memory-pressure
+               *     threshold (measured cliff 1.5-1.8 GB), WebKit's pressure handler
+               *     starts dropping the style resolver and inline-layout caches. That
+               *     invalidates style and layout for the **entire document**, on
+               *     WebKit's own timer, with no JavaScript involved.
+               *  2. The cost of each of those is proportional to the whole document's
+               *     render tree — 390 ms at 87k nodes versus 52 ms at 698.
+               *
+               * `CenterDock` keeps every warmed workspace's dock in that one
+               * document, and a real transcript is ~15,000 nodes, so N warmed
+               * workspaces multiply factor 2 by N. Rendering only the on-screen
+               * transcript keeps the tree at one transcript's worth no matter how
+               * many workspaces are warm.
+               *
+               * Safe to drop the rows because **the panel does not unmount** — this
+               * is the same component, returning fewer children. `transcript.entries`
+               * stays in memory, so there is no re-seed from the journal, no second
+               * fold, and no entry-identity churn. The only thing DOM detachment
+               * costs is `scrollTop`, which this panel already stores twice over
+               * (`liveScrollRef` plus `params.scrollTop` in its `DockPanelRecord`)
+               * and already re-asserts on every transition back on screen — see the
+               * scroll-restore design comment above.
+               *
+               * Terminals are deliberately untouched: this is why the fix lives here
+               * and not in `CenterDock`. Unmounting a whole dock would force an xterm
+               * refit, which is the very thing the warmed-dock design exists to avoid.
+               */}
+              {/* Stands in for the turns above the tail, at their measured height, so
               total content height — and therefore `scrollTop` — is unchanged by
               the swap. Scrolling up into it calls `revealHead`. */}
-            {window_.kind === "tail" ? (
-              <div
-                className="acp-chat__head-spacer"
-                style={{ height: window_.spacerPx }}
-                aria-hidden="true"
-              />
-            ) : null}
+              {window_.kind === "tail" ? (
+                <div
+                  className="acp-chat__head-spacer"
+                  style={{ height: window_.spacerPx }}
+                  aria-hidden="true"
+                />
+              ) : null}
 
-            {window_.kind !== "dropped"
-              ? (window_.kind === "tail"
-                  ? turns.slice(window_.from)
-                  : turns
-                ).map((turn, i, all) => {
-                  const running = busy && i === all.length - 1;
-                  return (
-                    <TranscriptTurn
-                      key={turn.key}
-                      turn={turn}
-                      tools={toolRowState}
-                      running={running}
-                      durationMs={
-                        turn.user ? turnDurations[turn.user.key] : undefined
-                      }
-                      // Only the running turn is told when the turn started —
-                      // otherwise every *finished* turn would take a new
-                      // `startedAt` the moment the next one begins, and all of them
-                      // would re-render for a value none of them shows.
-                      startedAt={
-                        running ? turnStartRef.current?.startedAt : undefined
-                      }
-                    />
-                  );
-                })
-              : null}
+              {window_.kind !== "dropped"
+                ? (window_.kind === "tail"
+                    ? turns.slice(window_.from)
+                    : turns
+                  ).map((turn, i, all) => {
+                    const running = busy && i === all.length - 1;
+                    return (
+                      <TranscriptTurn
+                        key={turn.key}
+                        turn={turn}
+                        tools={toolRowState}
+                        running={running}
+                        durationMs={
+                          turn.user ? turnDurations[turn.user.key] : undefined
+                        }
+                        // Only the running turn is told when the turn started —
+                        // otherwise every *finished* turn would take a new
+                        // `startedAt` the moment the next one begins, and all of them
+                        // would re-render for a value none of them shows.
+                        startedAt={
+                          running ? turnStartRef.current?.startedAt : undefined
+                        }
+                      />
+                    );
+                  })
+                : null}
 
-            {/* Inline, in the flow of the transcript — never a modal. The agent is
+              {/* Inline, in the flow of the transcript — never a modal. The agent is
               blocked on this answer, and a modal would both hide the transcript
               that explains what it is asking about and stop the user reading the
               rest of the app. */}
-            {permissions.map((pending) => (
-              <div key={pending.key} className="acp-chat__permission">
-                <div className="acp-chat__permission-title">
-                  {pending.request.title}
-                </div>
-                {/* Recon Finding 1: an agent may touch the filesystem without ever
+              {permissions.map((pending) => (
+                <div key={pending.key} className="acp-chat__permission">
+                  <div className="acp-chat__permission-title">
+                    {pending.request.title}
+                  </div>
+                  {/* Recon Finding 1: an agent may touch the filesystem without ever
                   asking. Silo must not imply it gates anything. */}
-                <div className="acp-chat__permission-note">
-                  The agent asked before doing this. It is not required to —
-                  Silo does not gate what an agent can do.
+                  <div className="acp-chat__permission-note">
+                    The agent asked before doing this. It is not required to —
+                    Silo does not gate what an agent can do.
+                  </div>
+                  <div className="acp-chat__permission-actions">
+                    {pending.request.options.map((option) => (
+                      <Button
+                        key={option.optionId}
+                        size="sm"
+                        variant={permissionButtonVariant(option.kind)}
+                        onClick={() => answer(pending, option.optionId)}
+                      >
+                        {option.name}
+                      </Button>
+                    ))}
+                  </div>
                 </div>
-                <div className="acp-chat__permission-actions">
-                  {pending.request.options.map((option) => (
-                    <Button
-                      key={option.optionId}
-                      size="sm"
-                      variant={permissionButtonVariant(option.kind)}
-                      onClick={() => answer(pending, option.optionId)}
-                    >
-                      {option.name}
-                    </Button>
-                  ))}
-                </div>
-              </div>
-            ))}
+              ))}
 
-            {/* RFC 0062 — the agent asked a structured question. Inline for the
+              {/* RFC 0062 — the agent asked a structured question. Inline for the
               same reason as the permission card above: a modal would hide the
               conversation that explains what is being asked. */}
-            {questions.map((pending) => {
-              const { request, form } = pending;
-              const active = activeQuestion(
-                request.questions,
-                pending.activeId,
-              );
-              // What the agent would actually receive — an abandoned draft is
-              // still in `form` (the box shows it) but counts for nothing here.
-              const sending = effectiveAnswers(
-                form,
-                request.questions,
-                pending.customChosen,
-              );
-              const sendable = canSubmit(sending, request.questions);
-              const answered = answeredCount(sending, request.questions);
-              return (
-                <div key={pending.key} className="acp-chat__question">
-                  <div className="acp-chat__question-title">
-                    {request.message}
-                  </div>
-                  {/* One tab per question (RFC 0062 follow-up), always — including
+              {questions.map((pending) => {
+                const { request, form } = pending;
+                const active = activeQuestion(
+                  request.questions,
+                  pending.activeId,
+                );
+                // What the agent would actually receive — an abandoned draft is
+                // still in `form` (the box shows it) but counts for nothing here.
+                const sending = effectiveAnswers(
+                  form,
+                  request.questions,
+                  pending.customChosen,
+                );
+                const sendable = canSubmit(sending, request.questions);
+                const answered = answeredCount(sending, request.questions);
+                return (
+                  <div key={pending.key} className="acp-chat__question">
+                    <div className="acp-chat__question-title">
+                      {request.message}
+                    </div>
+                    {/* One tab per question (RFC 0062 follow-up), always — including
                     a lone one, so every ask reads the same and the agent's
                     header always has somewhere to sit. The protocol has no
                     notion of tabs; this is presentation, and the CLI reads the
                     same flat payload the same way. */}
-                  {active ? (
-                    <>
-                      <Tabs
-                        tabs={questionTabs(request.questions, sending).map(
-                          (t) => ({
-                            id: t.id,
-                            label: t.label,
-                            icon: (
-                              // Named, not `aria-hidden`. Showing one question at a
-                              // time is what makes this marker necessary in the
-                              // first place; hiding it from assistive tech would
-                              // take the affordance away from exactly the users who
-                              // cannot glance at the strip to recover it.
-                              <span
-                                className="acp-chat__question-tab-state"
-                                data-answered={t.answered || undefined}
-                                role="img"
-                                aria-label={
-                                  t.answered ? "Answered" : "Not answered"
-                                }
-                              >
-                                {t.answered ? (
-                                  <CheckCircle size="1em" weight="fill" />
-                                ) : (
-                                  <Circle size="1em" />
-                                )}
-                              </span>
-                            ),
-                          }),
-                        )}
-                        active={active.id}
-                        onSelect={(id) => selectQuestionTab(pending, id)}
-                      />
-                      <TabPanel>
-                        <QuestionField
-                          question={active}
-                          form={form}
-                          single={request.questions.length === 1}
-                          customChosen={isCustomChosen(
-                            pending.customChosen,
-                            active.id,
+                    {active ? (
+                      <>
+                        <Tabs
+                          tabs={questionTabs(request.questions, sending).map(
+                            (t) => ({
+                              id: t.id,
+                              label: t.label,
+                              icon: (
+                                // Named, not `aria-hidden`. Showing one question at a
+                                // time is what makes this marker necessary in the
+                                // first place; hiding it from assistive tech would
+                                // take the affordance away from exactly the users who
+                                // cannot glance at the strip to recover it.
+                                <span
+                                  className="acp-chat__question-tab-state"
+                                  data-answered={t.answered || undefined}
+                                  role="img"
+                                  aria-label={
+                                    t.answered ? "Answered" : "Not answered"
+                                  }
+                                >
+                                  {t.answered ? (
+                                    <CheckCircle size="1em" weight="fill" />
+                                  ) : (
+                                    <Circle size="1em" />
+                                  )}
+                                </span>
+                              ),
+                            }),
                           )}
-                          onEdit={(edit) => editQuestion(pending, edit)}
-                          onToggleCustom={(next) =>
-                            toggleQuestionCustom(pending, active.id, next)
-                          }
+                          active={active.id}
+                          onSelect={(id) => selectQuestionTab(pending, id)}
                         />
-                      </TabPanel>
-                    </>
-                  ) : null}
-                  <div className="acp-chat__question-actions">
-                    <Tooltip
-                      content={
-                        sendable
-                          ? "Send these answers to the agent"
-                          : "Answer at least one question, or Skip"
-                      }
-                    >
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        disabled={!sendable}
-                        onClick={() => answerQuestion(pending, "send")}
-                      >
-                        Send
-                      </Button>
-                    </Tooltip>
-                    <Tooltip content="Don't answer. The agent carries on without this.">
-                      <Button
-                        size="sm"
-                        onClick={() => answerQuestion(pending, "skip")}
-                      >
-                        Skip
-                      </Button>
-                    </Tooltip>
-                    <Tooltip content="Stop what the agent was doing when it asked.">
-                      <Button
-                        size="sm"
-                        onClick={() => answerQuestion(pending, "cancel")}
-                      >
-                        Cancel
-                      </Button>
-                    </Tooltip>
-                    {request.questions.length > 1 ? (
-                      <span className="acp-chat__question-progress">
-                        {answered} of {request.questions.length} answered
-                      </span>
+                        <TabPanel>
+                          <QuestionField
+                            question={active}
+                            form={form}
+                            single={request.questions.length === 1}
+                            customChosen={isCustomChosen(
+                              pending.customChosen,
+                              active.id,
+                            )}
+                            onEdit={(edit) => editQuestion(pending, edit)}
+                            onToggleCustom={(next) =>
+                              toggleQuestionCustom(pending, active.id, next)
+                            }
+                          />
+                        </TabPanel>
+                      </>
                     ) : null}
+                    <div className="acp-chat__question-actions">
+                      <Tooltip
+                        content={
+                          sendable
+                            ? "Send these answers to the agent"
+                            : "Answer at least one question, or Skip"
+                        }
+                      >
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          disabled={!sendable}
+                          onClick={() => answerQuestion(pending, "send")}
+                        >
+                          Send
+                        </Button>
+                      </Tooltip>
+                      <Tooltip content="Don't answer. The agent carries on without this.">
+                        <Button
+                          size="sm"
+                          onClick={() => answerQuestion(pending, "skip")}
+                        >
+                          Skip
+                        </Button>
+                      </Tooltip>
+                      <Tooltip content="Stop what the agent was doing when it asked.">
+                        <Button
+                          size="sm"
+                          onClick={() => answerQuestion(pending, "cancel")}
+                        >
+                          Cancel
+                        </Button>
+                      </Tooltip>
+                      {request.questions.length > 1 ? (
+                        <span className="acp-chat__question-progress">
+                          {answered} of {request.questions.length} answered
+                        </span>
+                      ) : null}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
 
-            {/* RFC 0042: neither `session/resume` nor `session/load` worked for
+              {/* RFC 0042: neither `session/resume` nor `session/load` worked for
               this persisted session. The transcript above is the journal alone
               — there is no live agent to prompt in place. */}
-            {readOnly ? (
-              <div className="acp-chat__notice">
-                <EmptyState
-                  title="This session can't be resumed"
-                  description={`${profile?.label ?? agentName ?? "The agent"} could not reconnect this conversation. Nothing is lost — start a new one to keep going.`}
-                  action={
-                    <Button onClick={continueInNewSession}>
-                      Continue in a new session
-                    </Button>
-                  }
-                />
-              </div>
+              {readOnly ? (
+                <div className="acp-chat__notice">
+                  <EmptyState
+                    title="This session can't be resumed"
+                    description={`${profile?.label ?? agentName ?? "The agent"} could not reconnect this conversation. Nothing is lost — start a new one to keep going.`}
+                    action={
+                      <Button onClick={continueInNewSession}>
+                        Continue in a new session
+                      </Button>
+                    }
+                  />
+                </div>
+              ) : null}
+            </div>
+
+            {promptRailTicks.length >= PROMPT_RAIL_MIN_PROMPTS ? (
+              <PromptRail ticks={promptRailTicks} onSelect={scrollToPrompt} />
             ) : null}
           </div>
 
-          {promptRailTicks.length >= PROMPT_RAIL_MIN_PROMPTS ? (
-            <PromptRail ticks={promptRailTicks} onSelect={scrollToPrompt} />
-          ) : null}
-        </div>
-
-        <div className="acp-chat__composer">
-          {/* RFC 0055. Panel chrome, not a transcript entry: the entry stream is
+          <div className="acp-chat__composer">
+            {/* RFC 0055. Panel chrome, not a transcript entry: the entry stream is
               history, and this is a standing fact about the exchange. It counts
               dispatches and never names one — nothing on the wire says *which*
               background agent finished.
@@ -4174,283 +4266,285 @@ export function AcpChatPanel({
 
               Deliberately not inside the scroller: it is standing state, and
               anything in there scrolls out of view. */}
-          {delegatedWaiting !== undefined || backgroundWaiting !== undefined ? (
-            <div className="acp-chat__activity-notices">
-              {delegatedWaiting !== undefined ? (
-                <Tooltip content="Silo isn't told when a background agent finishes, so this counts what was dispatched — not what is still running.">
-                  <div
-                    className="acp-chat__delegated-waiting"
-                    aria-live="polite"
-                  >
-                    <Robot size="1em" aria-hidden="true" />
-                    {delegatedWaiting}
-                  </div>
-                </Tooltip>
-              ) : null}
-              {/* RFC 0058. Its own pill rather than a combined count, because the
+            {delegatedWaiting !== undefined ||
+            backgroundWaiting !== undefined ? (
+              <div className="acp-chat__activity-notices">
+                {delegatedWaiting !== undefined ? (
+                  <Tooltip content="Silo isn't told when a background agent finishes, so this counts what was dispatched — not what is still running.">
+                    <div
+                      className="acp-chat__delegated-waiting"
+                      aria-live="polite"
+                    >
+                      <Robot size="1em" aria-hidden="true" />
+                      {delegatedWaiting}
+                    </div>
+                  </Tooltip>
+                ) : null}
+                {/* RFC 0058. Its own pill rather than a combined count, because the
                   two say different things: a dispatched agent may already be
                   finished without Silo being told, while a running shell is
                   known to be running. Merging them into one number would drag
                   the shell count down to the weaker of the two guarantees. */}
-              {backgroundWaiting !== undefined ? (
-                <Tooltip content="Commands the agent put in the background. Silo is told when each one finishes, so this count comes down on its own.">
-                  <div
-                    className="acp-chat__background-waiting"
-                    aria-live="polite"
-                  >
-                    <TerminalWindow size="1em" aria-hidden="true" />
-                    {backgroundWaiting}
-                  </div>
-                </Tooltip>
-              ) : null}
-            </div>
-          ) : null}
-          {pinnedToBottom ? null : (
-            <Tooltip content="Jump to latest">
-              <IconButton
-                className="acp-chat__jump-to-bottom"
-                aria-label="Jump to latest"
-                onClick={jumpToBottom}
-              >
-                <CaretDown size="1em" weight="bold" aria-hidden="true" />
-              </IconButton>
-            </Tooltip>
-          )}
-          {attachments.length > 0 ? (
-            <div className="acp-chat__attachments" data-pending>
-              {attachments.map((att) => (
-                <span key={att.uri} className="acp-chat__chip">
-                  {att.name}
-                  <button
-                    type="button"
-                    className="acp-chat__chip-remove"
-                    aria-label={`Remove ${att.name}`}
-                    onClick={() =>
-                      setAttachments((prev) =>
-                        prev.filter((a) => a.uri !== att.uri),
-                      )
-                    }
-                  >
-                    ×
-                  </button>
-                </span>
-              ))}
-            </div>
-          ) : null}
-          {showPalette ? (
-            <div ref={paletteRef} className="acp-chat__command-palette">
-              <List
-                aria-label="Slash commands"
-                onActivate={(i) => pickCommand(paletteCommands[i])}
-              >
-                {paletteCommands.map((command, i) => (
-                  <ListRow
-                    key={command.name}
-                    selected={i === activePaletteIndex}
-                    leading={<Command size="1em" aria-hidden="true" />}
-                    trailing={
-                      <span className="acp-chat__cmd-slash">
-                        /{command.name}
-                      </span>
-                    }
-                    onSelect={() => pickCommand(command)}
-                  >
-                    <span className="acp-chat__cmd-title">
-                      {commandDisplayTitle(command.name)}
-                    </span>
-                    {command.description ? (
-                      <span className="acp-chat__cmd-desc">
-                        {command.description}
-                      </span>
-                    ) : null}
-                  </ListRow>
+                {backgroundWaiting !== undefined ? (
+                  <Tooltip content="Commands the agent put in the background. Silo is told when each one finishes, so this count comes down on its own.">
+                    <div
+                      className="acp-chat__background-waiting"
+                      aria-live="polite"
+                    >
+                      <TerminalWindow size="1em" aria-hidden="true" />
+                      {backgroundWaiting}
+                    </div>
+                  </Tooltip>
+                ) : null}
+              </div>
+            ) : null}
+            {pinnedToBottom ? null : (
+              <Tooltip content="Jump to latest">
+                <IconButton
+                  className="acp-chat__jump-to-bottom"
+                  aria-label="Jump to latest"
+                  onClick={jumpToBottom}
+                >
+                  <CaretDown size="1em" weight="bold" aria-hidden="true" />
+                </IconButton>
+              </Tooltip>
+            )}
+            {attachments.length > 0 ? (
+              <div className="acp-chat__attachments" data-pending>
+                {attachments.map((att) => (
+                  <span key={att.uri} className="acp-chat__chip">
+                    {att.name}
+                    <button
+                      type="button"
+                      className="acp-chat__chip-remove"
+                      aria-label={`Remove ${att.name}`}
+                      onClick={() =>
+                        setAttachments((prev) =>
+                          prev.filter((a) => a.uri !== att.uri),
+                        )
+                      }
+                    >
+                      ×
+                    </button>
+                  </span>
                 ))}
-              </List>
-            </div>
-          ) : null}
-          <Textarea
-            ref={inputRef}
-            className="acp-chat__input"
-            value={draft}
-            rows={3}
-            placeholder={composerPlaceholder(lost, readOnly)}
-            disabled={!inputEnabled}
-            autoCapitalize="off"
-            autoCorrect="off"
-            autoComplete="off"
-            spellCheck={false}
-            onChange={(e) => {
-              setDraft(e.target.value);
-              // Any real edit detaches from the recalled entry — the same way
-              // a shell's readline history works.
-              if (historyNav.index !== null)
-                setHistoryNav(NOT_NAVIGATING_HISTORY);
-            }}
-            onPaste={onComposerPaste}
-            onKeyDown={(e) => {
-              if (showPalette) {
-                const nav = paletteNavAction(e.key, e.shiftKey);
-                if (nav) {
+              </div>
+            ) : null}
+            {showPalette ? (
+              <div ref={paletteRef} className="acp-chat__command-palette">
+                <List
+                  aria-label="Slash commands"
+                  onActivate={(i) => pickCommand(paletteCommands[i])}
+                >
+                  {paletteCommands.map((command, i) => (
+                    <ListRow
+                      key={command.name}
+                      selected={i === activePaletteIndex}
+                      leading={<Command size="1em" aria-hidden="true" />}
+                      trailing={
+                        <span className="acp-chat__cmd-slash">
+                          /{command.name}
+                        </span>
+                      }
+                      onSelect={() => pickCommand(command)}
+                    >
+                      <span className="acp-chat__cmd-title">
+                        {commandDisplayTitle(command.name)}
+                      </span>
+                      {command.description ? (
+                        <span className="acp-chat__cmd-desc">
+                          {command.description}
+                        </span>
+                      ) : null}
+                    </ListRow>
+                  ))}
+                </List>
+              </div>
+            ) : null}
+            <Textarea
+              ref={inputRef}
+              className="acp-chat__input"
+              value={draft}
+              rows={3}
+              placeholder={composerPlaceholder(lost, readOnly)}
+              disabled={!inputEnabled}
+              autoCapitalize="off"
+              autoCorrect="off"
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                // Any real edit detaches from the recalled entry — the same way
+                // a shell's readline history works.
+                if (historyNav.index !== null)
+                  setHistoryNav(NOT_NAVIGATING_HISTORY);
+              }}
+              onPaste={onComposerPaste}
+              onKeyDown={(e) => {
+                if (showPalette) {
+                  const nav = paletteNavAction(e.key, e.shiftKey);
+                  if (nav) {
+                    e.preventDefault();
+                    if (nav === "up" || nav === "down") {
+                      setPaletteIndex(
+                        stepPaletteIndex(
+                          activePaletteIndex,
+                          nav,
+                          paletteCommands.length,
+                        ),
+                      );
+                      return;
+                    }
+                    if (nav === "pick") {
+                      const command = paletteCommands[activePaletteIndex];
+                      if (command) pickCommand(command);
+                      return;
+                    }
+                    setPaletteDismissed(true);
+                    return;
+                  }
+                }
+                // Smart Home/End: first press goes to the current line's
+                // boundary; a second press from that boundary goes to the whole
+                // draft's boundary — the convention a single-line input gives
+                // for free, which a multi-line textarea otherwise overrides
+                // per-line. Handled entirely ourselves (never falling through to
+                // the browser default): WebKit on macOS maps a bare Home/End key
+                // to viewport scrolling, not textarea caret movement, so relying
+                // on the native behavior silently does nothing in the Tauri
+                // webview.
+                if (e.key === "Home" && !e.shiftKey) {
                   e.preventDefault();
-                  if (nav === "up" || nav === "down") {
-                    setPaletteIndex(
-                      stepPaletteIndex(
-                        activePaletteIndex,
-                        nav,
-                        paletteCommands.length,
-                      ),
+                  const el = e.currentTarget;
+                  const caret = el.selectionStart ?? 0;
+                  const lineStart = lineStartIndex(draft, caret);
+                  const target = caret === lineStart ? 0 : lineStart;
+                  el.setSelectionRange(target, target);
+                  return;
+                }
+                if (e.key === "End" && !e.shiftKey) {
+                  e.preventDefault();
+                  const el = e.currentTarget;
+                  const caret = el.selectionEnd ?? 0;
+                  const lineEnd = lineEndIndex(draft, caret);
+                  const target = caret === lineEnd ? draft.length : lineEnd;
+                  el.setSelectionRange(target, target);
+                  return;
+                }
+                // ↑/↓ recall past prompts (terminal-shell convention) — but only
+                // once the caret is already on the draft's first/last line, so a
+                // multi-line draft still gets normal caret movement first.
+                if (e.key === "ArrowUp" && !e.shiftKey) {
+                  const el = e.currentTarget;
+                  if (caretOnFirstLine(draft, el.selectionStart ?? 0)) {
+                    const next = historyNavUp(
+                      userPromptHistory(transcript),
+                      historyNav,
+                      draft,
                     );
-                    return;
+                    if (next) {
+                      e.preventDefault();
+                      setHistoryNav(next.state);
+                      setDraft(next.draft);
+                      requestAnimationFrame(() => {
+                        el.setSelectionRange(
+                          next.draft.length,
+                          next.draft.length,
+                        );
+                      });
+                    }
                   }
-                  if (nav === "pick") {
-                    const command = paletteCommands[activePaletteIndex];
-                    if (command) pickCommand(command);
-                    return;
-                  }
-                  setPaletteDismissed(true);
                   return;
                 }
-              }
-              // Smart Home/End: first press goes to the current line's
-              // boundary; a second press from that boundary goes to the whole
-              // draft's boundary — the convention a single-line input gives
-              // for free, which a multi-line textarea otherwise overrides
-              // per-line. Handled entirely ourselves (never falling through to
-              // the browser default): WebKit on macOS maps a bare Home/End key
-              // to viewport scrolling, not textarea caret movement, so relying
-              // on the native behavior silently does nothing in the Tauri
-              // webview.
-              if (e.key === "Home" && !e.shiftKey) {
-                e.preventDefault();
-                const el = e.currentTarget;
-                const caret = el.selectionStart ?? 0;
-                const lineStart = lineStartIndex(draft, caret);
-                const target = caret === lineStart ? 0 : lineStart;
-                el.setSelectionRange(target, target);
-                return;
-              }
-              if (e.key === "End" && !e.shiftKey) {
-                e.preventDefault();
-                const el = e.currentTarget;
-                const caret = el.selectionEnd ?? 0;
-                const lineEnd = lineEndIndex(draft, caret);
-                const target = caret === lineEnd ? draft.length : lineEnd;
-                el.setSelectionRange(target, target);
-                return;
-              }
-              // ↑/↓ recall past prompts (terminal-shell convention) — but only
-              // once the caret is already on the draft's first/last line, so a
-              // multi-line draft still gets normal caret movement first.
-              if (e.key === "ArrowUp" && !e.shiftKey) {
-                const el = e.currentTarget;
-                if (caretOnFirstLine(draft, el.selectionStart ?? 0)) {
-                  const next = historyNavUp(
-                    userPromptHistory(transcript),
-                    historyNav,
-                    draft,
-                  );
-                  if (next) {
-                    e.preventDefault();
-                    setHistoryNav(next.state);
-                    setDraft(next.draft);
-                    requestAnimationFrame(() => {
-                      el.setSelectionRange(
-                        next.draft.length,
-                        next.draft.length,
-                      );
-                    });
+                if (e.key === "ArrowDown" && !e.shiftKey) {
+                  const el = e.currentTarget;
+                  if (caretOnLastLine(draft, el.selectionStart ?? 0)) {
+                    const next = historyNavDown(
+                      userPromptHistory(transcript),
+                      historyNav,
+                    );
+                    if (next) {
+                      e.preventDefault();
+                      setHistoryNav(next.state);
+                      setDraft(next.draft);
+                      requestAnimationFrame(() => {
+                        el.setSelectionRange(
+                          next.draft.length,
+                          next.draft.length,
+                        );
+                      });
+                    }
                   }
-                }
-                return;
-              }
-              if (e.key === "ArrowDown" && !e.shiftKey) {
-                const el = e.currentTarget;
-                if (caretOnLastLine(draft, el.selectionStart ?? 0)) {
-                  const next = historyNavDown(
-                    userPromptHistory(transcript),
-                    historyNav,
-                  );
-                  if (next) {
-                    e.preventDefault();
-                    setHistoryNav(next.state);
-                    setDraft(next.draft);
-                    requestAnimationFrame(() => {
-                      el.setSelectionRange(
-                        next.draft.length,
-                        next.draft.length,
-                      );
-                    });
-                  }
-                }
-                return;
-              }
-              // A single Escape while a turn is in flight cancels it and hands
-              // the just-sent prompt back to the composer — "let me fix that"
-              // is the whole reason to interrupt, so the text goes with it,
-              // discarding whatever unrelated draft was mid-typing underneath.
-              // Otherwise a *second* Escape within DOUBLE_ESCAPE_MS of the
-              // first clears the draft; a lone Escape does nothing special.
-              if (e.key === "Escape") {
-                if (busy) {
-                  e.preventDefault();
-                  handleRef.current?.cancel();
-                  const history = userPromptHistory(transcript);
-                  const lastSent = history[history.length - 1];
-                  setHistoryNav(NOT_NAVIGATING_HISTORY);
-                  if (lastSent !== undefined) {
-                    setDraft(lastSent);
-                    requestAnimationFrame(() => {
-                      inputRef.current?.setSelectionRange(
-                        lastSent.length,
-                        lastSent.length,
-                      );
-                    });
-                  }
-                  lastEscapeAtRef.current = 0;
                   return;
                 }
-                const now = Date.now();
-                if (isDoubleEscape(lastEscapeAtRef.current, now)) {
-                  lastEscapeAtRef.current = 0;
-                  e.preventDefault();
-                  setDraft("");
-                  setHistoryNav(NOT_NAVIGATING_HISTORY);
-                } else {
-                  lastEscapeAtRef.current = now;
+                // A single Escape while a turn is in flight cancels it and hands
+                // the just-sent prompt back to the composer — "let me fix that"
+                // is the whole reason to interrupt, so the text goes with it,
+                // discarding whatever unrelated draft was mid-typing underneath.
+                // Otherwise a *second* Escape within DOUBLE_ESCAPE_MS of the
+                // first clears the draft; a lone Escape does nothing special.
+                if (e.key === "Escape") {
+                  if (busy) {
+                    e.preventDefault();
+                    handleRef.current?.cancel();
+                    const history = userPromptHistory(transcript);
+                    const lastSent = history[history.length - 1];
+                    setHistoryNav(NOT_NAVIGATING_HISTORY);
+                    if (lastSent !== undefined) {
+                      setDraft(lastSent);
+                      requestAnimationFrame(() => {
+                        inputRef.current?.setSelectionRange(
+                          lastSent.length,
+                          lastSent.length,
+                        );
+                      });
+                    }
+                    lastEscapeAtRef.current = 0;
+                    return;
+                  }
+                  const now = Date.now();
+                  if (isDoubleEscape(lastEscapeAtRef.current, now)) {
+                    lastEscapeAtRef.current = 0;
+                    e.preventDefault();
+                    setDraft("");
+                    setHistoryNav(NOT_NAVIGATING_HISTORY);
+                  } else {
+                    lastEscapeAtRef.current = now;
+                  }
+                  return;
                 }
-                return;
-              }
-              // Enter sends; Shift+Enter is a newline — the convention every
-              // chat composer in the category uses.
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                void send();
-              }
-            }}
-          />
-          {/* Hidden width probes — one per measured density, rendered from the
+                // Enter sends; Shift+Enter is a newline — the convention every
+                // chat composer in the category uses.
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  void send();
+                }
+              }}
+            />
+            {/* Hidden width probes — one per measured density, rendered from the
               same `renderControls` as the live row below so they can never drift
               from it. `width: max-content` makes each one report what that
               density actually needs; `useControlDensity` compares those against
               the live row's width. `inert` keeps the duplicate buttons out of
               the tab order and off the accessibility tree. */}
-          <div className="acp-chat__controls-probe" ref={probeRef} inert>
-            {MEASURED_DENSITIES.map((probed) => (
-              <div key={probed} className="acp-chat__controls">
-                {renderControls(probed)}
-              </div>
-            ))}
-          </div>
-          <div
-            className="acp-chat__controls"
-            ref={rowRef}
-            data-density={density}
-            data-connecting={connecting ? "true" : undefined}
-          >
-            {renderControls(density)}
+            <div className="acp-chat__controls-probe" ref={probeRef} inert>
+              {MEASURED_DENSITIES.map((probed) => (
+                <div key={probed} className="acp-chat__controls">
+                  {renderControls(probed)}
+                </div>
+              ))}
+            </div>
+            <div
+              className="acp-chat__controls"
+              ref={rowRef}
+              data-density={density}
+              data-connecting={connecting ? "true" : undefined}
+            >
+              {renderControls(density)}
+            </div>
           </div>
         </div>
-      </div>
-    </ChatLinkVerifyContext.Provider>
+      </ChatLinkVerifyContext.Provider>
+    </OpenUiHostContext.Provider>
   );
 }

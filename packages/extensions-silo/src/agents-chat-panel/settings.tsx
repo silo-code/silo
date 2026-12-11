@@ -22,19 +22,21 @@ export {
 export function ChatPanelSettingsPanel() {
   const settings = useServiceState(chatPanelSettingsService);
   return (
-    <Section label="Clearing a session">
-      <SettingRow
-        label="Confirm before clearing a session"
-        hint="Clear Session ends the conversation and permanently discards its transcript. Turn this off to skip the confirmation — the same thing the confirmation's “Don't ask again” box does."
-      >
-        <Switch
-          checked={settings.confirmBeforeClear}
-          onChange={(confirmBeforeClear) =>
-            chatPanelSettingsService.set({ confirmBeforeClear })
-          }
-          aria-label="Confirm before clearing a session"
-        />
-      </SettingRow>
-    </Section>
+    <>
+      <Section label="Clearing a session">
+        <SettingRow
+          label="Confirm before clearing a session"
+          hint="Clear Session ends the conversation and permanently discards its transcript. Turn this off to skip the confirmation — the same thing the confirmation's “Don't ask again” box does."
+        >
+          <Switch
+            checked={settings.confirmBeforeClear}
+            onChange={(confirmBeforeClear) =>
+              chatPanelSettingsService.set({ confirmBeforeClear })
+            }
+            aria-label="Confirm before clearing a session"
+          />
+        </SettingRow>
+      </Section>
+    </>
   );
 }

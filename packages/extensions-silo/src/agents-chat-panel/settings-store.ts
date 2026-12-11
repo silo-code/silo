@@ -37,8 +37,8 @@ const STORAGE_KEY_CONFIRM_BEFORE_CLEAR = "confirmBeforeClearSession";
 export const DEFAULT_CONFIRM_BEFORE_CLEAR = true;
 
 /** Guard against garbage in storage (or a value from a future version). */
-function coerceConfirmBeforeClear(v: unknown): boolean {
-  return typeof v === "boolean" ? v : DEFAULT_CONFIRM_BEFORE_CLEAR;
+function coerceBoolean(v: unknown, fallback: boolean): boolean {
+  return typeof v === "boolean" ? v : fallback;
 }
 
 let settings: ChatPanelSettings = {
@@ -57,10 +57,12 @@ export const chatPanelSettingsService: ReactiveService<ChatPanelSettings> & {
   },
   set(patch) {
     settings = { ...settings, ...patch };
-    backingStorage?.set(
-      STORAGE_KEY_CONFIRM_BEFORE_CLEAR,
-      settings.confirmBeforeClear,
-    );
+    if (patch.confirmBeforeClear !== undefined) {
+      backingStorage?.set(
+        STORAGE_KEY_CONFIRM_BEFORE_CLEAR,
+        settings.confirmBeforeClear,
+      );
+    }
     for (const l of listeners) l(settings);
   },
 };
@@ -76,11 +78,12 @@ export function initChatPanelSettings(storage: ExtensionStorage): {
 } {
   backingStorage = storage;
   function read() {
-    const confirmBeforeClear = coerceConfirmBeforeClear(
+    const confirmBeforeClear = coerceBoolean(
       storage.get<boolean>(
         STORAGE_KEY_CONFIRM_BEFORE_CLEAR,
         settings.confirmBeforeClear,
       ),
+      DEFAULT_CONFIRM_BEFORE_CLEAR,
     );
     if (confirmBeforeClear !== settings.confirmBeforeClear) {
       settings = { ...settings, confirmBeforeClear };

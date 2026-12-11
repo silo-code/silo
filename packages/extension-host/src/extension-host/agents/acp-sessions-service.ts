@@ -1398,12 +1398,31 @@ export function createAgentSessionsService(
         init.promptCapabilities,
       );
 
+      // A system-prompt append only goes out on a *fresh* session and only to
+      // an agent the catalog records as honouring `_meta.systemPrompt`
+      // (RFC 0067). Both halves matter: a resumed context already carries
+      // whatever its first connection established, and an agent that does not
+      // understand the key ignores it in silence — so sending hopefully would
+      // leave the caller unable to tell whether its text landed.
+      const systemPromptAppend =
+        options?.systemPromptAppend?.trim() || undefined;
+      const agentHonoursSystemPrompt =
+        assumedAgentId !== undefined &&
+        agentById(assumedAgentId)?.acpLaunch?.systemPromptAppend === true;
+      const willAppendSystemPrompt =
+        systemPromptAppend !== undefined && agentHonoursSystemPrompt;
+      let systemPromptApplied = false;
+
       async function startFreshSession(): Promise<{
         sessionId: string;
         configOptions: AcpConfigOption[];
       }> {
         try {
-          const s = await client.newSession(cwd);
+          const s = await client.newSession(
+            cwd,
+            willAppendSystemPrompt ? { systemPromptAppend } : undefined,
+          );
+          if (willAppendSystemPrompt) systemPromptApplied = true;
           return {
             sessionId: s.sessionId,
             configOptions: s.configOptions ?? [],
@@ -1828,6 +1847,7 @@ export function createAgentSessionsService(
         canResume,
         canList: canListCap,
         resumeOutcome,
+        systemPromptApplied,
         journal,
 
         async prompt(

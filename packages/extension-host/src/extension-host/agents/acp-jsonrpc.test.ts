@@ -8,6 +8,7 @@ import {
   parseSessionInfos,
   AcpRpcError,
   type AcpClientCallbacks,
+  newSessionMeta,
 } from "./acp-jsonrpc";
 
 /** An in-memory {@link AcpTransportLike}: `emit` pushes a frame inbound, `sent`
@@ -1030,6 +1031,29 @@ describe("capabilityEnabled — both shapes an agent advertises", () => {
     expect(capabilityEnabled([])).toBe(false);
     expect(capabilityEnabled("resume")).toBe(false);
     expect(capabilityEnabled(0)).toBe(false);
+  });
+});
+
+describe("newSessionMeta (RFC 0067)", () => {
+  it("builds the vendor `_meta` an adapter reads a system-prompt append from", () => {
+    expect(newSessionMeta({ systemPromptAppend: "teach me" })).toEqual({
+      _meta: { systemPrompt: { append: "teach me" } },
+    });
+  });
+
+  it("sends no `_meta` at all when there is nothing to append", () => {
+    // An empty `_meta` is not harmless: it is a key the adapter inspects, and
+    // an empty append would replace nothing while still looking deliberate.
+    expect(newSessionMeta(undefined)).toEqual({});
+    expect(newSessionMeta({})).toEqual({});
+    expect(newSessionMeta({ systemPromptAppend: "" })).toEqual({});
+    expect(newSessionMeta({ systemPromptAppend: "   \n " })).toEqual({});
+  });
+
+  it("trims, so stray whitespace never decides whether the key is sent", () => {
+    expect(newSessionMeta({ systemPromptAppend: "  hi  " })).toEqual({
+      _meta: { systemPrompt: { append: "hi" } },
+    });
   });
 });
 

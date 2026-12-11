@@ -956,6 +956,59 @@ describe("foldToolRuns", () => {
     expect(group.tools).toHaveLength(TOOL_GROUP_THRESHOLD);
   });
 
+  // Observed live 2026-12-09: on claude the render_ui call landed mid-run and
+  // the rendered block vanished into a "3 Shell · 2 Tool" fold. Cursor's calls
+  // happened not to be grouped, so the same code looked correct there.
+  it("breaks the run on a render_ui call, so the block is never folded away", () => {
+    const t = fold([
+      ...readCalls(TOOL_GROUP_THRESHOLD),
+      tool("tool_call", {
+        toolCallId: "ru1",
+        title: "mcp__silo__render_ui",
+        kind: "other",
+        status: "completed",
+        rawInput: { source: 'root = Heading("x")' },
+      }),
+      ...readCalls(TOOL_GROUP_THRESHOLD),
+    ]);
+    expect(foldToolRuns(t.entries).map((e) => e.type)).toEqual([
+      "tool-group",
+      "tool",
+      "tool-group",
+    ]);
+  });
+
+  // Only a call that actually draws escapes the fold. One with no source yet
+  // renders as an ordinary row, so folding it is correct.
+  it("still folds a render_ui call that carries no source", () => {
+    const t = fold([
+      ...readCalls(TOOL_GROUP_THRESHOLD - 1),
+      tool("tool_call", {
+        toolCallId: "ru2",
+        title: "mcp__silo__render_ui",
+        kind: "other",
+        status: "pending",
+        rawInput: {},
+      }),
+    ]);
+    expect(foldToolRuns(t.entries).map((e) => e.type)).toEqual(["tool-group"]);
+  });
+
+  // The palette tool is a plain tool row and should fold like any other.
+  it("folds render_ui_help, which draws nothing", () => {
+    const t = fold([
+      ...readCalls(TOOL_GROUP_THRESHOLD - 1),
+      tool("tool_call", {
+        toolCallId: "rh1",
+        title: "mcp__silo__render_ui_help",
+        kind: "other",
+        status: "completed",
+        rawInput: {},
+      }),
+    ]);
+    expect(foldToolRuns(t.entries).map((e) => e.type)).toEqual(["tool-group"]);
+  });
+
   it("breaks the run on a diff-producing call and resumes after it", () => {
     const t = fold([
       ...readCalls(TOOL_GROUP_THRESHOLD),

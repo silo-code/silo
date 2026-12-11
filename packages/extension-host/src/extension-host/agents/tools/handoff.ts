@@ -43,6 +43,7 @@ import type {
   AgentMcpCaller,
   AgentTool,
   AgentToolArgs,
+  AgentToolResult,
 } from "../agent-tool-registry";
 
 /** A string argument, or `undefined` for anything else. */
@@ -147,16 +148,21 @@ const liveDeps: HandoffDeps = {
   log: (message) => agentsChannel.info(`silo_handoff: ${message}`),
 };
 
+/** A refusal the model can read and act on, never a thrown error. */
+function refuse(text: string): AgentToolResult {
+  return { text, isError: true };
+}
+
 /** The tool body. `deps` is injected only by tests. */
 export async function runHandoff(
   args: AgentToolArgs,
   caller: AgentMcpCaller,
   deps: HandoffDeps = liveDeps,
-): Promise<string> {
+): Promise<AgentToolResult> {
   const prompt = str(args.prompt)?.trim();
   if (!prompt) {
     deps.log("refused — no prompt text");
-    return handoffText.noPrompt;
+    return refuse(handoffText.noPrompt);
   }
 
   const target = resolveHandoffTarget({
@@ -166,9 +172,11 @@ export async function runHandoff(
   if (!target.ok) {
     const hint = str(args.agent)?.trim();
     deps.log(`refused — no profile for ${hint ?? "(default)"}`);
-    return hint
-      ? handoffText.unknownAgent(hint, target.available)
-      : handoffText.noChatProfile;
+    return refuse(
+      hint
+        ? handoffText.unknownAgent(hint, target.available)
+        : handoffText.noChatProfile,
+    );
   }
 
   // The caller's workspace, not the focused one. A turn outlives the user's
@@ -177,24 +185,24 @@ export async function runHandoff(
   // wrong workspace for real. Checked here and again after the await below.
   if (deps.activeWorkspaceId() !== caller.workspaceId) {
     deps.log("refused — caller's workspace is no longer active");
-    return handoffText.wrongWorkspace;
+    return refuse(handoffText.wrongWorkspace);
   }
 
   const start = await deps.start(target.profile, caller.workspaceId);
   if (deps.activeWorkspaceId() !== caller.workspaceId) {
     deps.log("refused — workspace changed while resolving the profile");
-    return handoffText.wrongWorkspace;
+    return refuse(handoffText.wrongWorkspace);
   }
   if (start.outcome === "refused") {
     deps.log(`refused — ${start.message}`);
-    return handoffText.refused(start.message);
+    return refuse(handoffText.refused(start.message));
   }
   if (start.outcome !== "panel") {
     // `cancelled` (no workspace, or a folder prompt the user dismissed) and
     // `terminal` (impossible: `chatProfiles` filtered those out) both land
     // here. Neither opens a Chat composer, so neither is a handoff.
     deps.log(`refused — start outcome was "${start.outcome}"`);
-    return handoffText.refused("Silo could not open a Chat tab.");
+    return refuse(handoffText.refused("Silo could not open a Chat tab."));
   }
 
   deps.openPanel(start.panelKindId, { ...start.params, draft: prompt });

@@ -64,18 +64,19 @@ export type McpResponseFrame = {
 );
 
 export interface McpHandlerDeps {
-  /** The tools this build serves. Empty in a release build (phase 1). */
+  /** The tools this build serves. */
   readonly tools: readonly AgentTool[];
-  /** Silo's version, for `serverInfo`. */
-  readonly serverVersion: string;
   /**
-   * Who called, when the connection still has a live session behind it.
+   * Who called, when the connection still has a live session behind it
+   * (RFC 0070 phase 2a).
    *
    * Absent means the session went away while a frame was in flight. Nothing is
    * served in that case — `tools` is empty too — so a tool never has to handle
    * a missing caller.
    */
   readonly caller?: AgentMcpCaller;
+  /** Silo's version, for `serverInfo`. */
+  readonly serverVersion: string;
   /** Diagnostics, routed to the Output panel by the caller. */
   log?(message: string): void;
 }
@@ -184,9 +185,13 @@ async function handleToolCall(
   }
 
   try {
-    const text = await tool.run(args, deps.caller);
-    deps.log?.(`${tool.name}: ok`);
-    return toolResult(id, text, false);
+    const result = await tool.run(args, deps.caller);
+    // A bare string is success; the object form is a tool reporting its own
+    // failure, which is a result with `isError` rather than a thrown error.
+    const text = typeof result === "string" ? result : result.text;
+    const isError = typeof result === "string" ? false : result.isError;
+    deps.log?.(`${tool.name}: ${isError ? "reported an error" : "ok"}`);
+    return toolResult(id, text, isError);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     deps.log?.(`${tool.name}: threw: ${message}`);
