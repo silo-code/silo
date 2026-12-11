@@ -10,7 +10,7 @@ created: 2026-12-07
 Silo can give its Chat agents tools of its own, over MCP, by populating the
 `mcpServers` parameter on `session/new`. This was probed live against the whole
 catalog on 2026-12-07 and it works on five of the six agents
-([`acp-mcp-recon.md`](../../acp-mcp-recon.md)). This proposes the architecture for
+([`acp-mcp-recon.md`](../acp-mcp-recon.md)). This proposes the architecture for
 two tools built on that: **`handoff`** — open a seeded new Chat tab and don't
 wait — and **`spawn_thread`** — start a background thread and get told when it
 finishes.
@@ -38,17 +38,10 @@ Letting a third-party extension
 register its own agent tools is a plausible future `ctx` surface and is
 explicitly **out of scope** here — see "Alternatives considered".
 
-## Planning scope — phase 2a
+## Phase 2 was split, and the shape of `handoff` changed with it (2026-12-08)
 
-**This package covers phase 2a only: `handoff`.** `requirements.md`,
-`design.md` and `tasks.md` are scoped to that slice. Phase 1 (the endpoint) is
-the implementation baseline and is not re-planned here; §1's registry, §3's
-delivery queue and §5's lifecycle rules belong to **2b** and get their own
-package when their turn comes.
-
-**Phase 2 was split, and the shape of `handoff` changed with it (2026-12-08).**
-The table in §7 read one phase covering both tools over a shared child-session
-primitive. Two findings separated them:
+The table in §7 originally read one phase covering both tools over a shared
+child-session primitive. Two findings separated them:
 
 1. **`handoff` needs no session Silo owns.** Seeding a Chat tab with a prompt
    and letting the user send it is what the `+` menu already does
@@ -72,12 +65,13 @@ lists, describes and calls correctly, so nothing looks broken. The task is to
 turn the pointer from a `render_ui` sentence into one standing line about
 Silo's tool surface, and add `handoff` to it in the same change.
 
-§1 and §6 carry the corrections in place; this package does not restate them.
+§1 and §6 carry the corrections in place.
 
-## Status — phase 1 shipped
+## Status — phases 1 and 2a shipped
 
-**Phase 1 (the endpoint) is implemented.** Phases 2 and 3 are still planned, so
-this proposal stays `accepted`. See §7 for the table.
+**Phase 1 (the endpoint) and phase 2a (`handoff`) are implemented.** Phases 2b
+and 3 are still planned, so this proposal stays `accepted`. See §7 for the
+table.
 
 ### The phase table was re-scoped, and this is the record of it
 
@@ -152,6 +146,80 @@ The host ↔ extension boundary did not move: no `ctx` capability, no
 - **`tiny_http` is now a normal dependency** rather than one the dev-only
   `automation` feature pulls in, so it is in the shipped binary.
 
+### What phase 2a built
+
+- **`silo_handoff`** (`agents/tools/handoff.ts`) — takes `{ prompt, agent? }`,
+  opens a Chat tab with that text in its composer, and returns at once.
+  Synchronous: no session is created, no model is reached, nothing is awaited.
+  `resolveHandoffTarget` is pure and carries the addressing rules.
+- **The caller's own context, inherited.** `AgentMcpCaller` grew `profileId`,
+  `label` and `cwd`, so a handoff lands on the profile and in the folder the
+  calling tab is using rather than on the user's global defaults.
+- **A background route.** When the caller's workspace is not the active one the
+  tab is _recorded_ there (RFC 0041) and floats in when the user returns,
+  instead of being refused or opened in front of them somewhere irrelevant.
+- **`/handoff`** — the composer entry point, and Silo's first **Prompt Macro**
+  (`agents-chat-panel/handoff-macro.ts`). See the correction below for why it
+  is a new category rather than a third Reserved Command.
+- **The system-prompt pointer extended** from a `render_ui` sentence to one
+  standing line about Silo's tool surface, naming `silo_handoff` — the thing
+  the discovery section below says every new tool must do.
+
+### Five corrections phase 2a forced
+
+1. **An absent `agent` resolves to the caller's profile, not the user's
+   default.** Found in a live run where a tab on a personal Claude profile
+   handed off to the work one, because that was the global default. Crossing
+   accounts is not something the user asked for, and "continue this in a
+   separate conversation" wants the profile already in use.
+2. **Suppressing the folder picker has to mean _inheriting_ the caller's
+   answer, not ignoring the question.** The tool deliberately raises no modal —
+   a picker for a tab nobody asked for, about a workspace the user may not be
+   in, is the wrong call. But replacing it with "take the workspace's primary
+   folder" is wrong in a **multi-root workspace**: a handoff from a second root
+   or a worktree opened a tab pointed somewhere else, silently, because the
+   picker that would have caught it was gone. The caller's `cwd` is taken
+   instead. **Every later tool that opens or acts on a tab faces this same
+   choice, and the caller's context is the right default each time.**
+3. **The user needs to be able to start a handoff.** R1–R7 gave the agent a
+   tool and left the decision to the model, which is the wrong way round: the
+   user is the one who knows a conversation has run long enough to split. Hence
+   `/handoff`.
+4. **A Prompt Macro is not a Reserved Command.** `/clear` and `/resume` are
+   answered by the panel and the agent never sees them — workable because Silo
+   knows what they mean. Silo does **not** know what to hand off: the payload is
+   a summary of the work in hand and only the model can write one. So `/handoff`
+   expands into the user's turn and is _sent_. New category, new glossary term.
+5. **A macro's expansion may never begin with `/`.** Measured, not reasoned:
+   the first version led with the user's literal typed line and claude's adapter
+   answered `/handoff say my name` with "Unknown command: /handoff", ending the
+   turn in 0s — it dispatches on a prompt's first token and never passed the
+   rest to the model. A total failure that _looked_ like a working feature,
+   because the transcript bubble folded correctly. The line is now prefixed out
+   of command position and the prefix stripped for display. The general form:
+   **the composer's `/` namespace and the agent's are not the same namespace**,
+   and anything Silo sends has to leave the agent's alone.
+
+### Known limitations of phase 2a
+
+- **Verified on four agents, blocked on two.** A live run drove `/handoff` end
+  to end on claude, codex, cursor and copilot: each called the tool and seeded a
+  tab on the caller's profile and folder, unsent. **opencode** and **pi** could
+  not be reached — no provider credentials and no running backend respectively —
+  so the macro was observed expanding and sending correctly on both, but neither
+  agent's response to it is known. pi would have no tool to call regardless.
+- **`/handoff` is not gated on whether the agent actually has the tool.**
+  Unlike `/resume`, which only appears when the session advertises
+  `session/list`. Gating it would need a new SDK field exposing per-session tool
+  delivery; the degraded case is an agent replying that it has no such tool,
+  which is confined to agents the catalog has not verified. Revisit if that
+  field arrives for another reason.
+- **No `tabId` is returned**, so the agent cannot address or follow up on the
+  tab it opened. That needs phase 3's `silo_workspace_inspect`.
+- **The macro's wording is the only per-agent variable** and is tuned against
+  claude. The four verified agents all called the tool on the same text, but
+  nothing measures how robust that is.
+
 ## A tool nobody can find is a tool nobody uses (2026-12-09)
 
 Phase 1 proved an agent _can_ call a Silo tool. It did not prove an agent
@@ -162,7 +230,7 @@ inherits the problem the moment it ships.
 **The finding.** On claude, MCP tools arrive behind **`ToolSearch`**: they are
 not in the default tool list, so the model must go looking. With nothing
 prompting it to look, it never finds the tool. Measured as a controlled
-comparison with `render_ui` ([RFC 0067](../0067-generative-ui-chat-blocks.md)) —
+comparison with `render_ui` ([RFC 0067](./0067-generative-ui-chat-blocks.md)) —
 the same model (Opus), the same prompt and the same tool description given to
 cursor, codex and claude. The first two rendered a block; claude drew ASCII art
 instead. Asked afterwards what Silo tools it had, claude listed all three
@@ -178,7 +246,7 @@ agents that already worked were working on the old copy the whole time.
 
 **What did fix it.** A one-line pointer in the **system prompt**, delivered
 through `_meta.systemPrompt.append`
-([ADR 0060](../../decisions/0060-teaching-an-agent-through-its-system-prompt.md)).
+([ADR 0060](../decisions/0060-teaching-an-agent-through-its-system-prompt.md)).
 About 30 tokens naming the tools and the phrasings that should trigger them.
 A hand-installed Claude Code _skill_ fixed it too, which is what first located
 the mechanism — but the skill means writing files into the user's agent config
@@ -206,13 +274,13 @@ Three prospective Chat features all rest on the same unbuilt foundation:
 `render_ui` (RFC 0067, generative UI chat blocks — drafted but not yet
 landed), `spawn_thread`
 (generalising the Claude-only delegation in
-[RFC 0055](../0055-chat-async-tasks.md) / [RFC 0057](../0057-subagent-sessions.md)
+[RFC 0055](./0055-chat-async-tasks.md) / [RFC 0057](./0057-subagent-sessions.md)
 across every agent), and `handoff` (adjacent to
-[RFC 0060](../0060-session-transfer.md) /
-[RFC 0061](../0061-session-summary.md)). Before phase 1, Silo hardcoded
+[RFC 0060](./0060-session-transfer.md) /
+[RFC 0061](./0061-session-summary.md)). Before phase 1, Silo hardcoded
 `mcpServers: []` in three places in `acp-jsonrpc.ts` — `newSession`,
 `loadSession`, `resumeSession` — and read no MCP capability at all;
-[`acp-coverage.md`](../../acp-coverage.md) listed the capability as unused on
+[`acp-coverage.md`](../acp-coverage.md) listed the capability as unused on
 purpose. The recon changed that from "unused" to "unbuilt"; phase 1 built it.
 
 Why design it now rather than when `spawn_thread` is wanted: the two decisions
@@ -358,7 +426,7 @@ host-authored prompts (`journalUserPromptUpdate`).
 
 ### 4. It rides RFC 0057, rather than inventing a thread concept
 
-[RFC 0057](../0057-subagent-sessions.md) made `sessionId` first-class in update
+[RFC 0057](./0057-subagent-sessions.md) made `sessionId` first-class in update
 routing, chunk grouping, journaling and the public update shape. A spawned
 thread **is** a session, so the child transcript, its attribution, and
 per-thread completion rendering are already solved. This is the main reason the
@@ -393,7 +461,7 @@ architecture is cheap, and the main thing not to design around.
   three nothing prompts, and there is no setting to turn back on. That is
   acceptable for tools that are inert or read-only. **A tool that spends tokens
   or writes files is a decision to revisit on the record** — amending this
-  bullet and [ADR 0061](../../decisions/0061-agent-mcp-endpoint-token.md) — not a
+  bullet and [ADR 0061](../decisions/0061-agent-mcp-endpoint-token.md) — not a
   thing to add quietly under the existing position.
 
 - **Depth cap and parent chain.** A spawned thread can call `spawn_thread`. The
@@ -523,11 +591,11 @@ tool requests have to justify themselves against it rather than accrete.
 
 - **Focus or open a tab** to show the user what the agent is talking about —
   "the failure is here." `EditorService.focus` / `PanelService.focus` already
-  exist ([RFC 0063](../0063-panel-and-editor-focus.md)); this is nearly free and
+  exist ([RFC 0063](./0063-panel-and-editor-focus.md)); this is nearly free and
   disproportionately useful for grounding an explanation.
 - **List open editors with dirty state** — "what am I in the middle of?" Note
   the convergence: this is adjacent to the `fs/read_text_file` gap in
-  [`acp-coverage.md`](../../acp-coverage.md), where the point is that the agent
+  [`acp-coverage.md`](../acp-coverage.md), where the point is that the agent
   should see **unsaved buffers** rather than only what is on disk. Same
   underlying want, reached from two directions.
 - **Prompt an existing chat tab** — the generalisation of `handoff` from "seed a
@@ -616,7 +684,7 @@ server is not.
 Tab reads are where a context window dies: a terminal with thousands of lines of
 build output, a chat tab with a 200-turn transcript. `inspect` returns a
 **summary** by default — a chat tab reports its
-[RFC 0061](../0061-session-summary.md) session summary and state, not its
+[RFC 0061](./0061-session-summary.md) session summary and state, not its
 transcript; a scrollback read is **tail-by-default** with an explicit line
 budget. Full content is opt-in and bounded.
 
@@ -668,7 +736,7 @@ edit the source, let the tab re-render.
 
 **Scope note.** This section stays in this RFC rather than splitting out, as
 one of three sequenced phases — the shape
-[`change-planning-convention.md`](../../change-planning-convention.md) prescribes
+[`change-planning-convention.md`](../change-planning-convention.md) prescribes
 for a multi-phase change: collapse back to this proposal with
 `status: accepted` after each phase, then re-expand for the next. The
 tool-by-tool schema is deliberately not pinned down here; it gets fixed in phase
@@ -687,7 +755,7 @@ and `open` for paths and untitled buffers, ship without either.
 | Phase  | Scope                                                                                                                                                                                                           | Status      |
 | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
 | **1**  | **The endpoint.** Streamable-HTTP transport, per-connection token, `mcpServers` on all three call sites, the per-agent catalog fact, one throwaway echo tool. No tool of consequence, and no consent step (§5). | implemented |
-| **2a** | **`handoff`.** Seed a new Chat tab with a prompt and return at once. No session Silo owns, so no registry, no depth cap, no lifecycle of its own.                                                               | in planning |
+| **2a** | **`handoff`.** Seed a new Chat tab with a prompt and return at once. No session Silo owns, so no registry, no depth cap, no lifecycle of its own. Plus `/handoff`, the composer entry point.                    | implemented |
 | **2b** | **`spawn_thread`.** The thread registry of §1, the depth cap and parent chain, the §5 lifecycle rules, and the `notify: "prompt"` delivery queue of §3.                                                         | planned     |
 | **3**  | **Workspace tools (§6).** `silo_workspace_inspect`, then `_control` and `_message`.                                                                                                                             | planned     |
 
@@ -698,13 +766,21 @@ tool that exists only to prove the path end to end. No registry, no `handoff`, n
 feature on purpose — see "Status" above for what it built, the three
 corrections it forced, and what it does not cover.
 
-**Phase 2a — `handoff`.** Seed a new Chat tab with the agent's prompt text and
-return immediately. The user sends it. There is no child session Silo owns, so
-none of §1 applies: no registry, no depth cap, no parent chain, no lifecycle
-rule. It is a thin verb over `startAgentProfile` + the panel `draft` the
-composer already accepts, which is also what makes it safe under §5's "Silo
-asks nothing" — a seeded tab spends a local process, not a model turn, and
-nothing is sent until a human acts.
+**Phase 2a — `handoff`. Shipped.** Seed a new Chat tab with the agent's prompt
+text and return immediately. The user sends it. There is no child session Silo
+owns, so none of §1 applies: no registry, no depth cap, no parent chain, no
+lifecycle rule. It is a thin verb over the panel `draft` the composer already
+accepts, which is also what makes it safe under §5's "Silo asks nothing" — a
+seeded tab spends a local process, not a model turn, and nothing is sent until
+a human acts. `/handoff` gives the user the same verb from the composer. See
+"Status" above for what it built and the five corrections it forced.
+
+One design note that did **not** survive contact: the tool was planned to route
+through `startAgentProfile`, which resolves the run folder — and raises a modal
+when a workspace has more than one. That is wrong for a tab nobody asked for,
+so the folder is taken from the caller instead, which also makes the whole tool
+synchronous and removes a mid-`await` workspace race the first version needed
+two checks to cover.
 
 **Phase 2b — `spawn_thread`.** The thread registry of §1, the depth cap and
 parent chain, the closing-a-parent lifecycle decision, and the
@@ -738,7 +814,7 @@ without error and no server is spawned — but a re-probe with both sides upgrad
 the parameter or merely connecting servers lazily, because pi has no reachable
 model on the probe machine and its turns die in the model layer. The earlier
 "silently ignored" verdict is **withdrawn** —
-[`acp-mcp-recon.md` §6c](../../acp-mcp-recon.md) carries the retraction and what
+[`acp-mcp-recon.md` §6c](../acp-mcp-recon.md) carries the retraction and what
 would settle it.
 
 The design consequence is the same under either answer, which is why this does
@@ -776,15 +852,28 @@ says otherwise.
 ## Decision
 
 **Accepted 2026-12-08**, with the phase table re-scoped as recorded under
-"Status". **Phase 1 implemented 2026-12-08**; phases 2 and 3 remain planned, so
-this proposal stays `accepted` until the last of them has shipped.
+"Status". **Phase 1 implemented 2026-12-08**, **phase 2a 2026-12-11**; phases
+2b and 3 remain planned, so this proposal stays `accepted` until the last of
+them has shipped.
 
 The durable architectural decision this produced is
-[ADR 0061](../../decisions/0061-agent-mcp-endpoint-token.md) — an agent-facing MCP
+[ADR 0061](../decisions/0061-agent-mcp-endpoint-token.md) — an agent-facing MCP
 endpoint is a loopback port with a per-connection token, and why that narrows
-rather than reverses [ADR 0049](../../decisions/0049-control-api-transport-and-authorization.md).
+rather than reverses [ADR 0049](../decisions/0049-control-api-transport-and-authorization.md).
 
 ## Implementation
+
+Phase 2a, all in this repo:
+
+- `packages/extension-host/src/extension-host/agents/tools/handoff.ts` — the
+  tool and `resolveHandoffTarget`.
+- `agent-tool-registry.ts` (`AgentMcpCaller`) and `acp-sessions-service.ts` —
+  the caller facts a tool acts on: workspace, session, profile and `cwd`.
+- `packages/extensions-silo/src/agents-chat-panel/handoff-macro.ts` — the
+  `/handoff` Prompt Macro; `AcpChatPanel.tsx`, `PromptBubble.tsx` and
+  `transcript-model.ts` for the palette entry, the fold and ↑ recall.
+- `silo-tools-pointer.ts` — the standing system-prompt line, extended to name
+  `silo_handoff`.
 
 Phase 1, all in this repo:
 
@@ -800,7 +889,7 @@ Phase 1, all in this repo:
   the per-agent fact, each entry's `contract` carrying its own probe evidence.
 
 The evidence every decision rests on is the live probe in
-[`acp-mcp-recon.md`](../../acp-mcp-recon.md) (2026-12-07). The vocabulary — Agent
+[`acp-mcp-recon.md`](../acp-mcp-recon.md) (2026-12-07). The vocabulary — Agent
 Tool, Agent MCP Endpoint, Tool Gate — is in
-[`domain-language.md`](../../domain-language.md); the recon a new agent owes this
-field is in [`adding-a-coding-agent.md`](../../adding-a-coding-agent.md).
+[`domain-language.md`](../domain-language.md); the recon a new agent owes this
+field is in [`adding-a-coding-agent.md`](../adding-a-coding-agent.md).

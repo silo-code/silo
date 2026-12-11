@@ -3724,6 +3724,10 @@ describe("Silo-owned agent tools (RFC 0070)", () => {
       // than the user's global default, which can be a different account.
       profileId: "claude-chat",
       label: "Claude (chat)",
+      // The folder this session actually launched in, which in a multi-root
+      // workspace is not the workspace's primary one. A tool opening another
+      // tab has no other route to it.
+      cwd: "/ws/active",
     });
   });
 

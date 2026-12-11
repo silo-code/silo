@@ -43,6 +43,8 @@ const CALLER: AgentMcpCaller = {
   sessionId: "s1",
   profileId: "claude-chat",
   label: "Claude (chat)",
+  // Single-root case: the session is running in the workspace's own folder.
+  cwd: "/ws",
 };
 
 describe("resolveHandoffTarget (RFC 0070 R4)", () => {
@@ -218,6 +220,40 @@ describe("runHandoff", () => {
     runHandoff({ prompt: "x" }, CALLER, deps({ openPanel }));
     expect(openPanel.mock.calls[0][1]).toMatchObject({
       profileId: "claude-chat",
+    });
+  });
+
+  // A multi-root workspace (a second root, a worktree) is the case where
+  // "the workspace's folder" and "the folder this tab is working in" come
+  // apart — and the folder picker is suppressed here, so taking the wrong one
+  // is silent. The handoff has to inherit the caller's answer.
+  describe("in a multi-root workspace", () => {
+    const WORKTREE: AgentMcpCaller = { ...CALLER, cwd: "/ws/.worktrees/fix" };
+
+    it("opens the tab in the caller's folder, not the workspace's primary", () => {
+      const openPanel = vi.fn();
+      runHandoff({ prompt: "x" }, WORKTREE, deps({ openPanel }));
+      expect(openPanel.mock.calls[0][1]).toMatchObject({
+        cwd: "/ws/.worktrees/fix",
+      });
+    });
+
+    it("carries the caller's folder into a backgrounded tab too", () => {
+      const addRecord = vi.fn();
+      runHandoff(
+        { prompt: "x" },
+        WORKTREE,
+        deps({ activeWorkspaceId: () => "ws_other", addRecord }),
+      );
+      expect(addRecord.mock.calls[0][2]).toMatchObject({
+        cwd: "/ws/.worktrees/fix",
+      });
+    });
+
+    it("falls back to the workspace folder for a caller with no cwd", () => {
+      const openPanel = vi.fn();
+      runHandoff({ prompt: "x" }, { ...CALLER, cwd: "" }, deps({ openPanel }));
+      expect(openPanel.mock.calls[0][1]).toMatchObject({ cwd: "/ws" });
     });
   });
 

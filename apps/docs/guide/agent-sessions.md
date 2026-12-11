@@ -156,6 +156,7 @@ resume command.
 | --------------------- | :---------: | :-------: | :----------: | :---------: | :------: | :-: |
 | Resume after restart  |     ✅      |    ✅     |      ✅      |     ✅      |    ✅    | ✅  |
 | MCP servers           |     ✅      |    ✅     |      ✅      |     ✅      |    ✅    |     |
+| `/handoff`            |     ✅      |    ✅     |      ✅      |     ✅      |    ✅    |     |
 | Background delegation |     ✅      |    ✅     |              |             |          |     |
 | Context meter         |     ✅      |    ✅     |              |     ✅      |          |     |
 | Questions             |     ✅      |    ⚠️     |              |             |          |     |
@@ -165,6 +166,11 @@ so much. Claude Code has a built-in tool for asking, so it asks you directly and
 often. Codex CLI has no such tool — it can only pass along a question raised by
 an **MCP server** you've connected, which in practice is rare (hence ⚠️). The
 rest don't send questions at all today; Silo would show them if they did.
+
+**`/handoff`** follows the **MCP servers** row exactly, because that is how it
+works: Silo hands the agent a tool for opening a new chat tab, and an agent
+that doesn't accept MCP servers never receives it. The command still appears in
+the palette there; the agent will simply say it has no such tool.
 
 An unchecked cell means that agent doesn't support that piece today — not a
 Silo limitation. Silo picks each one up automatically as the agent adds

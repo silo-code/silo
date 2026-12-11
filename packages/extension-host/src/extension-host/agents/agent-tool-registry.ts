@@ -71,6 +71,18 @@ export interface AgentMcpCaller {
   readonly profileId: string;
   /** The profile label, for a sentence a human will read. */
   readonly label: string;
+  /**
+   * The folder this session is actually running in — the one the user picked
+   * when the tab was started (RFC 0046), which in a **multi-root workspace**
+   * is often *not* the workspace's primary folder.
+   *
+   * Carried because a tool that opens another tab has no other way to get it,
+   * and falling back to `workspace.folder` is wrong in exactly the case that
+   * matters: a tab running in a second root or a worktree would hand its work
+   * to a tab pointed somewhere else, silently — no picker, no error, just the
+   * wrong directory.
+   */
+  readonly cwd: string;
 }
 
 export interface AgentTool {

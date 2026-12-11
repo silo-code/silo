@@ -558,5 +558,5 @@ What changed between the POC and this, and why each mattered:
 reaches for `render_ui` unprompted is uneven and depends on the agent's own
 tool-discovery model, not on anything Silo controls — see "A tool nobody can
 find is a tool nobody uses" in
-[RFC 0070](./0070-silo-owned-agent-tools/proposal.md). It works reliably when
+[RFC 0070](./0070-silo-owned-agent-tools.md). It works reliably when
 asked. That is why `apps/docs` carries no user-facing promise about it yet.

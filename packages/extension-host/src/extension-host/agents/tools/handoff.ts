@@ -208,9 +208,18 @@ function refuse(text: string): AgentToolResult {
  * `startAgentProfile`, which resolves the folder to run in — and prompts the
  * user with a modal when a workspace has more than one. That is wrong for a tab
  * nobody asked for: a picker would appear over whatever the user is doing, for
- * a workspace they may not even be in. So the workspace's primary folder is
- * taken directly, which also removes the `await` and with it a race the previous
- * version needed two workspace checks to cover.
+ * a workspace they may not even be in. So the folder is taken directly, which
+ * also removes the `await` and with it a race the previous version needed two
+ * workspace checks to cover.
+ *
+ * **Which folder, corrected.** This first took the workspace's *primary*
+ * folder, which is right only in a single-root workspace. With a second root or
+ * a worktree in play, a handoff from a tab working in one of those opened a tab
+ * pointed at the primary — and because the picker is suppressed here, it did so
+ * with nothing to tell the user. The caller's own `cwd` is taken instead, so a
+ * handoff stays in the folder the work is in. Suppressing the picker is still
+ * right; it just has to mean "inherit the caller's answer", not "ignore the
+ * question".
  */
 export function runHandoff(
   args: AgentToolArgs,
@@ -250,8 +259,18 @@ export function runHandoff(
     return refuse(handoffText.refused("that workspace no longer exists."));
   }
 
+  // The **caller's own folder**, not the workspace's primary one. In a
+  // multi-root workspace (a second root, a worktree) those differ, and the
+  // primary is wrong in precisely the case the user would most want carried
+  // over: a tab working in a worktree hands off to a tab working in the same
+  // worktree. The failure this replaces was silent — the folder picker is
+  // suppressed here on purpose (see `runHandoff`'s header), so a handoff that
+  // took the primary folder opened a tab pointed somewhere else with nothing
+  // to tell the user it had. `caller.cwd` is the folder the session was
+  // actually launched in; `ws.folder` remains the backstop for a caller
+  // predating the field.
   const params = {
-    ...chatProfileHostParams(target.profile, ws.folder),
+    ...chatProfileHostParams(target.profile, caller.cwd || ws.folder),
     draft: prompt,
   };
   const label = target.profile.label;

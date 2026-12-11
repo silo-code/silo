@@ -54,6 +54,7 @@ import {
   type ToolGroupEntry,
   type Transcript,
 } from "./transcript-model";
+import { expandHandoffMacro } from "./handoff-macro";
 
 function chunk(
   kind: string,
@@ -661,6 +662,24 @@ describe("userPromptHistory", () => {
     t = appendUserMessage(t, "do the thing");
     t = appendUserMessage(t, "yes");
     expect(userPromptHistory(t)).toEqual(["do the thing", "yes"]);
+  });
+
+  it("recalls a prompt macro as what was typed, not as what was sent", () => {
+    const sent = expandHandoffMacro("/handoff to codex") as string;
+    const t = appendUserMessage(emptyTranscript, sent);
+    expect(userPromptHistory(t)).toEqual(["/handoff to codex"]);
+  });
+
+  it("dedupes two macro sends by their typed line", () => {
+    // They differ only in the expansion's whitespace if at all, but the
+    // dedupe now runs on the folded line — which is what ↑ walks.
+    let t: Transcript = appendUserMessage(
+      emptyTranscript,
+      expandHandoffMacro("/handoff") as string,
+    );
+    t = appendUserMessage(t, "do the thing");
+    t = appendUserMessage(t, expandHandoffMacro("/handoff") as string);
+    expect(userPromptHistory(t)).toEqual(["do the thing", "/handoff"]);
   });
 });
 
