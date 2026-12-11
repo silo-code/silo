@@ -1323,6 +1323,10 @@ export function createAgentSessionsService(
             sessionId: persistSessionId ?? "",
             profileId,
             label,
+            // The folder this session was actually launched in, not the
+            // workspace's primary one — they differ whenever the user picked a
+            // second root or a worktree for this tab (RFC 0046).
+            cwd,
           }));
         }
       }
