@@ -1320,6 +1320,19 @@ call, while codex, cursor and opencode ask nothing at all.
 _Avoid_: using this term for anything current; "Silo asks first" (it does not);
 Permission request (that is the agent asking Silo — the other direction)
 
+**Handoff** (`silo_handoff`, RFC 0070 phase 2a):
+An **Agent Tool** that opens a new Chat tab with text already in its composer,
+and returns. The user presses send, so **nothing reaches a model until a human
+acts** — which is what lets it ship under the no-consent position above. Silo
+owns no session for it: the tab is an ordinary Chat panel with an ordinary
+lifecycle.
+A handoff is **not** a Spawned Thread: the distinction is whether Silo owns a
+child session, and a handoff does not, which is why it needs no registry, depth
+cap or completion route.
+_Avoid_: Delegation, subagent, spawn (those are the Spawned Thread, which
+prompts a model unattended); "transfer" (that is RFC 0060's session transfer, a
+different thing)
+
 **Rich Block** (RFC 0067):
 A visual the agent composed — chart, table, metric row, status list, form —
 rendered inline in a Chat transcript from Silo's own components, and openable

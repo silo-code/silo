@@ -1314,7 +1314,16 @@ export function createAgentSessionsService(
         // Silo reports that an agent needs signing in.
         mcpBinding = await bindAgentMcp(mcpConnectionId);
         if (mcpBinding) {
-          mcpRegistration = registerAgentMcpConnection(mcpConnectionId);
+          // Read per frame, not captured: `persistSessionId` is assigned by the
+          // restore flow below, after this runs, and a `session/load` can
+          // replace it later. A tool calling in mid-session must see the id the
+          // session actually has then.
+          mcpRegistration = registerAgentMcpConnection(mcpConnectionId, () => ({
+            workspaceId,
+            sessionId: persistSessionId ?? "",
+            profileId,
+            label,
+          }));
         }
       }
 

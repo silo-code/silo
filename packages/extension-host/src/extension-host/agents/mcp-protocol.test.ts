@@ -14,10 +14,17 @@ function tool(over: Partial<AgentTool> = {}): AgentTool {
   };
 }
 
+const CALLER = {
+  workspaceId: "ws_1",
+  sessionId: "s1",
+  label: "Claude (chat)",
+} as const;
+
 function deps(over: Partial<McpHandlerDeps> = {}): McpHandlerDeps {
   return {
     tools: [],
     serverVersion: "0.85.0",
+    caller: CALLER,
     ...over,
   };
 }
@@ -151,7 +158,7 @@ describe("tools/call", () => {
       },
       deps({ tools: [tool({ run })] }),
     );
-    expect(run).toHaveBeenCalledWith({ word: "x", n: 1 });
+    expect(run).toHaveBeenCalledWith({ word: "x", n: 1 }, CALLER);
   });
 
   it("treats missing or malformed arguments as an empty object", async () => {
@@ -267,5 +274,31 @@ describe("the answer always correlates", () => {
     // `undefined`, which would serialise the key away.
     const frame = await handleMcpFrame({ method: "tools/list" }, deps());
     expect(frame.id).toBeNull();
+  });
+});
+
+// RFC 0070 phase 2a. A tool that acts on the caller's workspace has to know
+// which one that is, and must not act at all once the session is gone.
+describe("the calling session", () => {
+  it("is handed to the tool", async () => {
+    const run = vi.fn(() => "ok");
+    await handleMcpFrame(
+      { id: 30, method: "tools/call", params: { name: "silo_probe" } },
+      deps({ tools: [tool({ run })] }),
+    );
+    expect(run).toHaveBeenCalledWith({}, CALLER);
+  });
+
+  // Reachable when a session is disposed while a frame is already in Rust's
+  // hands: the token is revoked, but this frame is here anyway.
+  it("refuses the call when the session has gone away", async () => {
+    const run = vi.fn(() => "ok");
+    const frame = await handleMcpFrame(
+      { id: 31, method: "tools/call", params: { name: "silo_probe" } },
+      { tools: [tool({ run })], serverVersion: "0.85.0" },
+    );
+    expect(run).not.toHaveBeenCalled();
+    expect(toolText(frame).isError).toBe(true);
+    expect(frame).not.toHaveProperty("error");
   });
 });

@@ -131,38 +131,3 @@ export function renderUiSource(rawInput: unknown): string | undefined {
  * test pins this extension's copy of the name the host registers.
  */
 export const RENDER_UI_SERVER_NAME = SERVER;
-
-/**
- * The one-line nudge that makes `render_ui` reachable on claude (RFC 0067).
- *
- * **Why this exists, measured 2026-12-09.** On claude, MCP tools arrive behind
- * `ToolSearch` — they are not in the default tool list, so the model must go
- * looking. With nothing prompting it to look, it never finds `render_ui`: a
- * controlled run gave the same model (Opus), the same prompt and the same tool
- * description to cursor, codex and claude; the first two rendered a block, and
- * claude drew ASCII art. Wording was not the lever, and a longer or sharper
- * description did not change it. Position did.
- *
- * It rides `_meta.systemPrompt.append` (ADR 0060), so it lands in the agent's
- * **system prompt** — not the user's turn. That matters beyond tidiness: the
- * old fence primer was prepended to the user's first message, where it was
- * recorded everywhere as something the user said, polluting anything that
- * ingests those transcripts. This is ~30 tokens in a channel built for
- * instructions.
- *
- * **It is a pointer, not a primer.** The ~4,000-token component palette stays
- * where it belongs — pulled on demand by `render_ui_help`, by an agent that
- * has already decided it wants a visual. All this has to do is make the agent
- * aware there is something to look for.
- *
- * The host sends this only to agents whose catalog entry sets
- * `acpLaunch.systemPromptAppend` — claude alone, probe-established — so it
- * reaches exactly the agent that needs it and no other. cursor, codex and
- * opencode already render from the tool description alone.
- */
-export const RENDER_UI_SYSTEM_PROMPT_POINTER =
-  "Silo can render charts, metrics, tables, status lists and forms inline in " +
-  "this conversation. When the user asks for a visual, a summary, a chart or " +
-  "a breakdown — or whenever a picture would communicate better than prose — " +
-  "call the `render_ui_help` tool for the component palette, then `render_ui`. " +
-  "Prefer it over ASCII art, a markdown table, or writing an HTML or image file.";

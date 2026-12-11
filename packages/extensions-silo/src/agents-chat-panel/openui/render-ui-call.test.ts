@@ -4,7 +4,6 @@ import {
   isRenderUiHelpCall,
   renderUiSource,
   RENDER_UI_SERVER_NAME,
-  RENDER_UI_SYSTEM_PROMPT_POINTER,
 } from "./render-ui-call";
 
 describe("isRenderUiCall", () => {
@@ -166,36 +165,5 @@ describe("renderUiSource", () => {
     ["a primitive", 'root = Text("a")'],
   ])("returns undefined for %s", (_case, rawInput) => {
     expect(renderUiSource(rawInput)).toBeUndefined();
-  });
-});
-
-describe("RENDER_UI_SYSTEM_PROMPT_POINTER", () => {
-  const p = RENDER_UI_SYSTEM_PROMPT_POINTER;
-
-  // It rides the system prompt, where every token is paid on every turn for
-  // the life of the session. The ~4,000-token palette stays pulled on demand.
-  it("is a pointer, not a primer", () => {
-    expect(p.length).toBeLessThan(500);
-    for (const component of ["Stack(", "Heading(", "Metric(", "root ="])
-      expect(p).not.toContain(component);
-  });
-
-  it("names both tools, in the order they must be called", () => {
-    expect(p.indexOf("render_ui_help")).toBeGreaterThan(-1);
-    expect(p.indexOf("render_ui_help")).toBeLessThan(
-      p.lastIndexOf("render_ui"),
-    );
-  });
-
-  // Same trigger phrasings as the tool description: the model matches what the
-  // user says far more readily than it judges when a visual would be better.
-  it("enumerates the phrasings that should trigger it", () => {
-    for (const phrase of [/visual/i, /summary/i, /chart/i, /breakdown/i])
-      expect(p).toMatch(phrase);
-  });
-
-  it("names the fallbacks it displaces", () => {
-    for (const rival of [/ASCII/i, /markdown table/i, /HTML or image file/i])
-      expect(p).toMatch(rival);
   });
 });

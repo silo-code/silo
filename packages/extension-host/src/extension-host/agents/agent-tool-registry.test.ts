@@ -8,10 +8,11 @@ import {
 } from "./agent-tool-registry";
 
 describe("agentToolsFor (RFC 0070 R9)", () => {
-  it("serves render_ui and the echo tool in a development build", () => {
+  it("serves render_ui, handoff and the echo tool in a development build", () => {
     expect(agentToolsFor(true).map((t) => t.name)).toEqual([
       "render_ui",
       "render_ui_help",
+      "silo_handoff",
       "silo_echo",
     ]);
   });
@@ -20,10 +21,11 @@ describe("agentToolsFor (RFC 0070 R9)", () => {
   // `silo_echo` it is not dev-gated. This replaces the earlier
   // "serves nothing in a release build" invariant, which held only while the
   // registry had nothing real in it.
-  it("serves render_ui in a release build", () => {
+  it("serves render_ui and handoff in a release build", () => {
     expect(agentToolsFor(false).map((t) => t.name)).toEqual([
       "render_ui",
       "render_ui_help",
+      "silo_handoff",
     ]);
   });
 
@@ -44,7 +46,7 @@ describe("agentToolByName", () => {
 
   it("returns undefined for a name it does not serve", () => {
     // The model invents names; this must not throw.
-    expect(agentToolByName("silo_handoff", tools)).toBeUndefined();
+    expect(agentToolByName("silo_spawn_thread", tools)).toBeUndefined();
     expect(agentToolByName("", tools)).toBeUndefined();
   });
 

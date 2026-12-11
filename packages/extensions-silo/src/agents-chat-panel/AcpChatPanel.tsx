@@ -271,11 +271,8 @@ import {
 import { CopyButton } from "./CopyButton";
 import { PromptBubble } from "./PromptBubble";
 import { TranscriptMarkdown } from "./TranscriptMarkdown";
-import {
-  isRenderUiCall,
-  renderUiSource,
-  RENDER_UI_SYSTEM_PROMPT_POINTER,
-} from "./openui/render-ui-call";
+import { isRenderUiCall, renderUiSource } from "./openui/render-ui-call";
+import { SILO_TOOLS_SYSTEM_PROMPT_POINTER } from "./silo-tools-pointer";
 /** Same lazy boundary `TranscriptMarkdown` uses — the OpenUI runtime is
  *  heavy and most transcripts never draw a block. */
 const OpenUiBlock = lazy(() => import("./openui/OpenUiBlock"));
@@ -2076,9 +2073,9 @@ export function AcpChatPanel({
     // requirement**. The host delivers it only to an agent the catalog
     // records as honouring `_meta.systemPrompt.append` (claude alone) and
     // drops it silently everywhere else — and every other agent still reaches
-    // the same tools through `render_ui`'s own description, so there is
-    // nothing to fall back to and nothing is paid where it does not land.
-    const systemPromptAppend = RENDER_UI_SYSTEM_PROMPT_POINTER;
+    // the same tools through their own descriptions, so there is nothing to
+    // fall back to and nothing is paid where it does not land.
+    const systemPromptAppend = SILO_TOOLS_SYSTEM_PROMPT_POINTER;
     ctx.agents.sessions
       .connect(profileId, {
         systemPromptAppend,

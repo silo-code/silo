@@ -28,12 +28,34 @@ let mcpBinding: { url: string; token: string } | null = {
   token: "tok",
 };
 let registeredConnection: string | undefined;
+let registeredCaller:
+  | (() => {
+      workspaceId: string;
+      sessionId: string;
+      profileId: string;
+      label: string;
+    })
+  | undefined;
 const mcpRelease = vi.fn(async (_id: string) => {});
 vi.mock("./mcp-endpoint", () => ({
   bindAgentMcp: (id: string) => mcpBind(id),
-  registerAgentMcpConnection: (id: string) => {
+  registerAgentMcpConnection: (
+    id: string,
+    caller: () => {
+      workspaceId: string;
+      sessionId: string;
+      profileId: string;
+      label: string;
+    },
+  ) => {
     registeredConnection = id;
-    return { dispose: () => (registeredConnection = undefined) };
+    registeredCaller = caller;
+    return {
+      dispose: () => {
+        registeredConnection = undefined;
+        registeredCaller = undefined;
+      },
+    };
   },
   releaseAgentMcp: (id: string) => mcpRelease(id),
 }));
@@ -246,6 +268,7 @@ beforeEach(() => {
   mcpBind.mockClear();
   mcpRelease.mockClear();
   registeredConnection = undefined;
+  registeredCaller = undefined;
   capturedOptions = undefined;
 });
 
@@ -3688,6 +3711,30 @@ describe("Silo-owned agent tools (RFC 0070)", () => {
     await service.connect("pi-chat");
     expect(mcpBind).not.toHaveBeenCalled();
     expect(capturedOptions?.mcpServers?.()).toEqual([]);
+  });
+
+  // RFC 0070 phase 2a: a tool acting on the caller's workspace needs to know
+  // which one, and the session id is not assigned until after the bind.
+  it("tells a tool which workspace and session called it", async () => {
+    await service.connect("claude-chat");
+    expect(registeredCaller?.()).toEqual({
+      workspaceId: "active",
+      sessionId: "s1",
+      // The profile the tab is running — what a handoff defaults to, rather
+      // than the user's global default, which can be a different account.
+      profileId: "claude-chat",
+      label: "Claude (chat)",
+    });
+  });
+
+  // Read per frame, not captured: the session id is empty at bind time and a
+  // later `session/load` can replace it.
+  it("resolves the caller's facts per call rather than at bind time", async () => {
+    await service.connect("claude-chat");
+    const first = registeredCaller?.();
+    expect(first?.sessionId).toBe("s1");
+    // Same provider, called again — it reads live state, not a snapshot.
+    expect(registeredCaller?.()).toEqual(first);
   });
 
   // The token is revoked on teardown, so a frame that arrives after a session

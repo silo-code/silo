@@ -24,6 +24,7 @@ import { emit, listen } from "@tauri-apps/api/event";
 import { appVersion } from "../../services/tauri-app";
 import { agentsChannel } from "./agents-channel";
 import { agentTools } from "./agent-tool-registry";
+import type { AgentMcpCaller } from "./agent-tool-registry";
 import { handleMcpFrame } from "./mcp-protocol";
 import type { McpRequestFrame } from "./mcp-protocol";
 import type { AgentMcpBinding } from "./mcp-session-binding";
@@ -35,27 +36,33 @@ interface RequestEvent {
 }
 
 /**
- * Connection ids with a live Chat session behind them, as resolved by Rust from
- * a request's token.
+ * Live connections, as resolved by Rust from a request's token.
  *
- * Membership is the whole state: a frame whose connection is not in here is
- * served no tools. That is not redundant with the token — a token is revoked on
- * dispose, but a frame may already be in Rust's hands when it is, so this is
- * what makes that frame harmless rather than racy.
+ * The value is a **provider, not a snapshot**, for the same reason the
+ * `mcpServers` entry is: a connection is registered before its ACP session id
+ * exists (the token has to be in the request that mints that id), and a
+ * `session/load` can replace it afterwards. Reading the facts per frame means a
+ * tool always sees the session the caller actually has now.
+ *
+ * Membership is still the load-bearing part: a frame whose connection is not in
+ * here is served no tools. That is not redundant with the token — a token is
+ * revoked on dispose, but a frame may already be in Rust's hands when it is, so
+ * this is what makes that frame harmless rather than racy.
  */
-const connections = new Set<string>();
+const connections = new Map<string, () => AgentMcpCaller>();
 
 let bridge: Promise<void> | null = null;
 let version: Promise<string> | null = null;
 
 /**
- * Mark one connection id as having a live Chat session behind it. Call this
- * **before** handing the binding to the agent, and dispose it on teardown.
+ * Record the Chat session behind one connection id. Call this **before**
+ * handing the binding to the agent, and dispose it on teardown.
  */
-export function registerAgentMcpConnection(connectionId: string): {
-  dispose: () => void;
-} {
-  connections.add(connectionId);
+export function registerAgentMcpConnection(
+  connectionId: string,
+  caller: () => AgentMcpCaller,
+): { dispose: () => void } {
+  connections.set(connectionId, caller);
   return {
     dispose: () => {
       connections.delete(connectionId);
@@ -145,11 +152,12 @@ async function answer(request: RequestEvent): Promise<void> {
   const { id, connectionId, frame } = request;
   try {
     // A frame for a connection whose session is gone is served no tools, so it
-    // answers "no such tool" rather than running anything.
-    const tools = connections.has(connectionId) ? agentTools() : [];
+    // answers "no such tool" rather than running anything against stale state.
+    const caller = connections.get(connectionId)?.();
     const result = await handleMcpFrame(frame, {
-      tools,
+      tools: caller ? agentTools() : [],
       serverVersion: await hostVersion(),
+      ...(caller ? { caller } : {}),
       log: (message) => agentsChannel.debug(`[${connectionId}] ${message}`),
     });
     await emit("agent-mcp://reply", { id, frame: result });

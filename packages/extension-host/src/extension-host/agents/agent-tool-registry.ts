@@ -29,6 +29,7 @@
  */
 
 import { RENDER_UI_PALETTE } from "./render-ui-palette.generated";
+import { HANDOFF_TOOL } from "./tools/handoff";
 
 /** JSON Schema for a tool's arguments, as MCP's `inputSchema`. */
 export type AgentToolInputSchema = Readonly<Record<string, unknown>>;
@@ -44,6 +45,33 @@ export type AgentToolArgs = Readonly<Record<string, unknown>>;
 export type AgentToolResult =
   | string
   | { readonly text: string; readonly isError: boolean };
+
+/**
+ * Who is on the other end of one connection — what a tool is allowed to know
+ * about its caller (RFC 0070 phase 2a).
+ *
+ * **Facts, never handles.** A tool gets the ids it needs to act on the right
+ * session and workspace; it does not get the session object, so it cannot
+ * reach past what this type names. The first consumer is `silo_handoff`, which
+ * must open a tab in the *caller's* workspace rather than whichever one happens
+ * to be focused.
+ */
+export interface AgentMcpCaller {
+  /** The workspace that owns the calling Chat tab, fixed for the session. */
+  readonly workspaceId: string;
+  /** The calling Chat session's own id, for logs and for a tool that needs to
+   *  avoid acting on its own tab. */
+  readonly sessionId: string;
+  /**
+   * The Agent Profile this tab is running. A tool that opens another tab
+   * should default to **this** profile rather than the user's global default:
+   * the profile the user picked for the work in hand is the right one for more
+   * of it, and taking the default instead can silently cross accounts.
+   */
+  readonly profileId: string;
+  /** The profile label, for a sentence a human will read. */
+  readonly label: string;
+}
 
 export interface AgentTool {
   /** The MCP tool name. Agents namespace it per vendor (`mcp__silo__echo`,
@@ -69,7 +97,10 @@ export interface AgentTool {
    * catches it, but the model then reads a prefixed exception message instead
    * of a sentence written for it.
    */
-  run(args: AgentToolArgs): Promise<AgentToolResult> | AgentToolResult;
+  run(
+    args: AgentToolArgs,
+    caller: AgentMcpCaller,
+  ): Promise<AgentToolResult> | AgentToolResult;
 }
 
 /** A string argument, or `undefined` for anything else. The model is not a
@@ -267,10 +298,11 @@ export const RENDER_UI_TOOL: AgentTool = {
  * behaviour — an empty registry — is a unit test rather than an assumption.
  */
 export function agentToolsFor(isDev: boolean): AgentTool[] {
-  // `render_ui` ships in every build: it is the phase-1 endpoint's reason to
-  // exist (RFC 0070 §Status). `silo_echo` stays dev-only — a tool that does
-  // nothing still competes for discovery behind Claude's `ToolSearch`.
-  const tools = [RENDER_UI_TOOL, RENDER_UI_HELP_TOOL];
+  // `render_ui` and `silo_handoff` ship in every build: the first is the
+  // phase-1 endpoint's reason to exist (RFC 0070 §Status), the second is phase
+  // 2a's feature. `silo_echo` stays dev-only — a tool that does nothing still
+  // competes for discovery behind Claude's `ToolSearch`.
+  const tools = [RENDER_UI_TOOL, RENDER_UI_HELP_TOOL, HANDOFF_TOOL];
   return isDev ? [...tools, ECHO_TOOL] : tools;
 }
 

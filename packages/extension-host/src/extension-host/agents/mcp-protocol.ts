@@ -36,7 +36,7 @@
  * be granted outside the call, which is phase 2's problem.
  */
 
-import type { AgentTool } from "./agent-tool-registry";
+import type { AgentMcpCaller, AgentTool } from "./agent-tool-registry";
 import { SILO_MCP_SERVER_NAME } from "./mcp-session-binding";
 
 /** The MCP revision Silo answers with when a client names none. */
@@ -64,8 +64,17 @@ export type McpResponseFrame = {
 );
 
 export interface McpHandlerDeps {
-  /** The tools this build serves. Empty in a release build (phase 1). */
+  /** The tools this build serves. */
   readonly tools: readonly AgentTool[];
+  /**
+   * Who called, when the connection still has a live session behind it
+   * (RFC 0070 phase 2a).
+   *
+   * Absent means the session went away while a frame was in flight. Nothing is
+   * served in that case — `tools` is empty too — so a tool never has to handle
+   * a missing caller.
+   */
+  readonly caller?: AgentMcpCaller;
   /** Silo's version, for `serverInfo`. */
   readonly serverVersion: string;
   /** Diagnostics, routed to the Output panel by the caller. */
@@ -168,8 +177,15 @@ async function handleToolCall(
     return toolResult(id, `Silo has no tool named "${name}".`, true);
   }
 
+  if (!deps.caller) {
+    // Only reachable for a frame that outlived its session: `tools` is empty
+    // then, so this is belt-and-braces for a tool list that ever stops being
+    // derived from the same lookup.
+    return toolResult(id, "That Silo session is no longer open.", true);
+  }
+
   try {
-    const result = await tool.run(args);
+    const result = await tool.run(args, deps.caller);
     // A bare string is success; the object form is a tool reporting its own
     // failure, which is a result with `isError` rather than a thrown error.
     const text = typeof result === "string" ? result : result.text;
