@@ -41,6 +41,17 @@ Scoped to phase 2a. Working artifact — deleted at collapse.
 - [x] No `@silo-code/sdk` change, so no `silo-docs-sync` workflow and no
       roadmap flip. Confirm this still holds at the end.
 
+## Corrections from the live run
+
+- [x] Default to the **caller's** profile, not the user's default — a live
+      handoff crossed from a personal Claude account to a work one.
+- [x] Background create instead of refusing when the user has switched
+      workspaces (recorded panel, floated in on next mount).
+- [x] Drop `startAgentProfile` from the path: it can raise a folder-picker
+      modal, which is wrong for a tab nobody asked for. The tool is now
+      synchronous, which also removes the mid-await race.
+- [x] `requirements.md` R3 and R4 corrected to match, with the reasons.
+
 ## Verification
 
 - [ ] Every requirement in `requirements.md` met or explicitly noted as not.
@@ -52,8 +63,10 @@ Scoped to phase 2a. Working artifact — deleted at collapse.
       **nothing is sent**, and that the first tab's own turn ends normally.
 - [ ] **Manual:** an unresolvable `agent` hint comes back listing the real ones.
 - [ ] **Manual:** switch workspaces mid-turn, then let the handoff land —
-      confirm it refuses rather than opening in the wrong workspace (R3's whole
-      reason).
+      confirm nothing opens in the workspace you moved to, and the tab is
+      waiting when you switch back.
+- [ ] **Manual:** confirm a handoff with no `agent` lands on the _calling_
+      tab's profile, not the global default.
 - [ ] Collapse to a single curated `0070-silo-owned-agent-tools.md`,
       `status: accepted` (2b and 3 remain), phase table updated, index row
       repointed.

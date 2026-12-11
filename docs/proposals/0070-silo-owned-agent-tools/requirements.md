@@ -38,30 +38,48 @@ The tool seeds a tab. It does not start a turn.
 > user's money with nobody in the loop. Opening a tab spends a local CLI
 > process; the model is reached only by a human action.
 
-## R3 — The tab lands in the right workspace, or not at all
+## R3 — The tab lands in the caller's workspace, whether or not the user is in it
+
+**Revised during implementation.** This first read "…or not at all", and the
+handoff was refused when the user had moved on. That was the conservative
+reading of a constraint that turned out not to bind: a tab can be **recorded**
+against a named workspace and floated in when that workspace's dock next mounts
+(RFC 0041) — the route a background agent launch already uses for a terminal. So
+the refusal became a background create, and a failure mode became a feature.
 
 ### Acceptance criteria
 
-- [ ] The tab opens in the workspace that owns the **calling** Chat session, not
-      whichever workspace happens to be focused.
-- [ ] If that workspace is no longer the active one when the call lands, the
-      handoff is refused with a readable reason rather than opening elsewhere.
-- [ ] `workspaceId` appears in **no** tool schema — the agent is never given
+- [x] The tab lands in the workspace that owns the **calling** Chat session,
+      never whichever workspace happens to be focused.
+- [x] When that workspace **is** active, the tab opens in front of the user.
+- [x] When it is **not**, the tab is recorded there and appears when the user
+      next opens that workspace. Nothing opens in the workspace they moved to.
+- [x] The result text says which of the two happened, and names the workspace
+      when the user cannot see the tab — reporting "opened a tab" for a tab
+      nobody can see is telling the model something false.
+- [x] `workspaceId` appears in **no** tool schema — the agent is never given
       the concept.
-
-> `LayoutService.openPanel` opens into the **active** dock, and an agent's turn
-> can outlive the user's attention. `profile-commands.ts` already guards the
-> same race ("Bail if the workspace we resolved against is no longer in
-> front"), after it opened a panel in the wrong workspace once in practice.
-> §6's rule is that scope is fixed at session start and does not follow focus.
+- [x] No modal is ever raised. Resolving a run folder through
+      `startAgentProfile` prompts the user when a workspace has more than one
+      folder; for a tab nobody asked for, that picker would appear over
+      whatever they are doing, possibly about a workspace they are not in. The
+      workspace's primary folder is taken directly instead — which also makes
+      the whole tool synchronous and removes the mid-`await` race the first
+      version needed two workspace checks to cover.
 
 ## R4 — The agent names an agent, never a panel
 
 ### Acceptance criteria
 
-- [ ] The tool takes an optional agent hint (a catalog agent id such as
+- [x] The tool takes an optional agent hint (a catalog agent id such as
       `"codex"`), and Silo resolves it to one of the user's Chat profiles.
-- [ ] An absent hint resolves to the user's default Chat profile.
+- [x] An absent hint resolves to **the caller's own profile**, falling back to
+      the user's default only if the caller's is gone. **Revised during
+      implementation:** this first read "the user's default Chat profile", and
+      a live run exposed why that is wrong — a tab on a personal Claude profile
+      handed off to the work one, because that was the global default. Crossing
+      accounts is not something the user asked for, and "continue this in a
+      separate conversation" wants the profile already in use.
 - [ ] An unresolvable hint is refused with a tool error **listing the agent ids
       that are available**, so the next call can succeed.
 - [ ] Nothing in the schema names a panel, a dock-panel kind, or an extension.

@@ -35,9 +35,13 @@
 
 import { getLayoutService } from "../../layout-service";
 import { store } from "../../../state/store";
+import { addPanelRecord } from "../../../state/workspaces";
 import { getAgentProfiles } from "../../../state/agent-profiles";
 import type { AgentProfile } from "../../../state/types";
-import { startAgentProfile } from "../agent-profile-start";
+import {
+  chatProfileHostParams,
+  resolveChatProfileHost,
+} from "../chat-profile-host";
 import { agentsChannel } from "../agents-channel";
 import type {
   AgentMcpCaller,
@@ -68,10 +72,18 @@ function chatProfiles(
  * rather than being left to guess, which is the same list-first rule the
  * workspace tools will use.
  *
+ * **With no hint the caller's own profile wins, not the user's default.** A
+ * handoff is most often "continue this in a separate conversation", and the
+ * profile the user picked for the work in hand is the right one for more of it.
+ * Taking the global default instead can silently cross accounts — observed in
+ * testing, where a tab on a personal Claude profile handed off to a work one —
+ * and the user never asked for that.
+ *
  * Pure, so the resolution rules are testable without a dock or a store.
  */
 export function resolveHandoffTarget(input: {
   readonly hint?: string;
+  readonly callerProfileId?: string;
   readonly profiles: readonly AgentProfile[];
 }):
   | { readonly ok: true; readonly profile: AgentProfile }
@@ -88,9 +100,13 @@ export function resolveHandoffTarget(input: {
 
   const hint = input.hint?.trim().toLowerCase();
   if (!hint) {
-    // No preference: the user's default Chat profile, else the first one.
+    // The caller's own profile first, then the user's default, then anything.
+    // The caller's profile may have been deleted or switched to the Terminal
+    // arm mid-session, which is why this falls through rather than failing.
     const fallback =
-      candidates.find((p) => p.default) ?? (candidates[0] as AgentProfile);
+      candidates.find((p) => p.id === input.callerProfileId) ??
+      candidates.find((p) => p.default) ??
+      (candidates[0] as AgentProfile);
     return { ok: true, profile: fallback };
   }
 
@@ -119,32 +135,64 @@ export const handoffText = {
       : `No Chat agent profile matches "${hint}". Available: ` +
         `${available.join(", ")}. Call silo_handoff again with one of those, ` +
         `or omit \`agent\` to use the user's default.`,
-  wrongWorkspace:
-    "Nothing was handed off: the user has switched to a different workspace " +
-    "since this turn began, and Silo will not open a tab in the wrong one. " +
-    "Tell the user what you wanted to hand off so they can ask again.",
   refused: (message: string): string => `Nothing was handed off: ${message}`,
   /** The success case, worded so the model does not claim work has started. */
   opened: (label: string): string =>
     `Opened a new ${label} tab with your text in its composer. ` +
     `**It has not been sent** — the user has to press send, and may edit it ` +
     `first. Do not report this work as in progress or wait for a result.`,
+  /**
+   * The user is in a different workspace, so the tab is waiting rather than in
+   * front of them. Said plainly: an agent that reports "opened a tab" when the
+   * user cannot see one has told them something false.
+   */
+  openedInBackground: (label: string, workspace: string): string =>
+    `Queued a new ${label} tab in the "${workspace}" workspace, with your ` +
+    `text in its composer. The user is in a different workspace right now, ` +
+    `so **they will not see it until they switch back** — and it has not ` +
+    `been sent either way. Tell them where it is. Do not wait for a result.`,
 } as const;
 
 /** Everything `run` reaches for, injected so the tool is testable. */
 export interface HandoffDeps {
   readonly profiles: () => readonly AgentProfile[];
   readonly activeWorkspaceId: () => string | null;
-  readonly start: typeof startAgentProfile;
+  /** The dock-panel kind that hosts a Chat profile, or `undefined` if none is
+   *  installed. */
+  readonly chatHost: () => { id: string } | undefined;
+  /** A workspace's name and primary folder. `null` when it is gone. */
+  readonly workspace: (id: string) => { name: string; folder: string } | null;
+  /** Put the tab in front of the user — the caller's workspace is active. */
   readonly openPanel: (kindId: string, params: Record<string, unknown>) => void;
+  /** Leave the tab waiting in a workspace the user is not looking at. */
+  readonly addRecord: (
+    workspaceId: string,
+    kindId: string,
+    params: Record<string, unknown>,
+  ) => void;
   readonly log: (message: string) => void;
 }
 
 const liveDeps: HandoffDeps = {
   profiles: () => getAgentProfiles(),
   activeWorkspaceId: () => store.activeWorkspaceId,
-  start: startAgentProfile,
+  chatHost: () => resolveChatProfileHost(),
+  workspace: (id) => {
+    const ws = store.workspaces[id];
+    return ws ? { name: ws.name, folder: ws.folder } : null;
+  },
   openPanel: (kindId, params) => getLayoutService().openPanel(kindId, params),
+  // A recorded panel with no saved geometry is floated in when its workspace's
+  // dock next mounts (RFC 0041), which is how a tab lands in a workspace whose
+  // dock does not exist right now. The same route a background agent launch
+  // already uses for a terminal.
+  addRecord: (workspaceId, kindId, params) => {
+    addPanelRecord(workspaceId, {
+      id: crypto.randomUUID(),
+      kindId,
+      state: params,
+    });
+  },
   log: (message) => agentsChannel.info(`silo_handoff: ${message}`),
 };
 
@@ -153,12 +201,22 @@ function refuse(text: string): AgentToolResult {
   return { text, isError: true };
 }
 
-/** The tool body. `deps` is injected only by tests. */
-export async function runHandoff(
+/**
+ * The tool body. `deps` is injected only by tests.
+ *
+ * **Synchronous on purpose.** An earlier version routed through
+ * `startAgentProfile`, which resolves the folder to run in — and prompts the
+ * user with a modal when a workspace has more than one. That is wrong for a tab
+ * nobody asked for: a picker would appear over whatever the user is doing, for
+ * a workspace they may not even be in. So the workspace's primary folder is
+ * taken directly, which also removes the `await` and with it a race the previous
+ * version needed two workspace checks to cover.
+ */
+export function runHandoff(
   args: AgentToolArgs,
   caller: AgentMcpCaller,
   deps: HandoffDeps = liveDeps,
-): Promise<AgentToolResult> {
+): AgentToolResult {
   const prompt = str(args.prompt)?.trim();
   if (!prompt) {
     deps.log("refused — no prompt text");
@@ -167,6 +225,7 @@ export async function runHandoff(
 
   const target = resolveHandoffTarget({
     hint: str(args.agent),
+    callerProfileId: caller.profileId,
     profiles: deps.profiles(),
   });
   if (!target.ok) {
@@ -179,35 +238,37 @@ export async function runHandoff(
     );
   }
 
-  // The caller's workspace, not the focused one. A turn outlives the user's
-  // attention, and `openPanel` targets whichever dock is active *now* — the
-  // same race `profile-commands.ts` guards after it once opened a panel in the
-  // wrong workspace for real. Checked here and again after the await below.
-  if (deps.activeWorkspaceId() !== caller.workspaceId) {
-    deps.log("refused — caller's workspace is no longer active");
-    return refuse(handoffText.wrongWorkspace);
+  const kind = deps.chatHost();
+  if (!kind) {
+    deps.log("refused — no Chat panel kind is registered");
+    return refuse(handoffText.noChatProfile);
   }
 
-  const start = await deps.start(target.profile, caller.workspaceId);
-  if (deps.activeWorkspaceId() !== caller.workspaceId) {
-    deps.log("refused — workspace changed while resolving the profile");
-    return refuse(handoffText.wrongWorkspace);
-  }
-  if (start.outcome === "refused") {
-    deps.log(`refused — ${start.message}`);
-    return refuse(handoffText.refused(start.message));
-  }
-  if (start.outcome !== "panel") {
-    // `cancelled` (no workspace, or a folder prompt the user dismissed) and
-    // `terminal` (impossible: `chatProfiles` filtered those out) both land
-    // here. Neither opens a Chat composer, so neither is a handoff.
-    deps.log(`refused — start outcome was "${start.outcome}"`);
-    return refuse(handoffText.refused("Silo could not open a Chat tab."));
+  const ws = deps.workspace(caller.workspaceId);
+  if (!ws) {
+    deps.log("refused — the caller's workspace is gone");
+    return refuse(handoffText.refused("that workspace no longer exists."));
   }
 
-  deps.openPanel(start.panelKindId, { ...start.params, draft: prompt });
-  deps.log(`opened a ${target.profile.label} tab (unsent)`);
-  return handoffText.opened(target.profile.label);
+  const params = {
+    ...chatProfileHostParams(target.profile, ws.folder),
+    draft: prompt,
+  };
+  const label = target.profile.label;
+
+  // The caller's workspace, never the focused one. If the user has moved on,
+  // the tab is recorded where it belongs and appears when they come back —
+  // rather than being refused, or worse, opened in front of them in a
+  // workspace it has nothing to do with.
+  if (deps.activeWorkspaceId() === caller.workspaceId) {
+    deps.openPanel(kind.id, params);
+    deps.log(`opened a ${label} tab (unsent)`);
+    return handoffText.opened(label);
+  }
+
+  deps.addRecord(caller.workspaceId, kind.id, params);
+  deps.log(`queued a ${label} tab in "${ws.name}" (background, unsent)`);
+  return handoffText.openedInBackground(label, ws.name);
 }
 
 export const HANDOFF_TOOL: AgentTool = {

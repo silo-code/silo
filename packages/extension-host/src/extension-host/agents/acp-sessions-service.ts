@@ -1321,6 +1321,7 @@ export function createAgentSessionsService(
           mcpRegistration = registerAgentMcpConnection(mcpConnectionId, () => ({
             workspaceId,
             sessionId: persistSessionId ?? "",
+            profileId,
             label,
           }));
         }

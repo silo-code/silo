@@ -29,14 +29,24 @@ let mcpBinding: { url: string; token: string } | null = {
 };
 let registeredConnection: string | undefined;
 let registeredCaller:
-  | (() => { workspaceId: string; sessionId: string; label: string })
+  | (() => {
+      workspaceId: string;
+      sessionId: string;
+      profileId: string;
+      label: string;
+    })
   | undefined;
 const mcpRelease = vi.fn(async (_id: string) => {});
 vi.mock("./mcp-endpoint", () => ({
   bindAgentMcp: (id: string) => mcpBind(id),
   registerAgentMcpConnection: (
     id: string,
-    caller: () => { workspaceId: string; sessionId: string; label: string },
+    caller: () => {
+      workspaceId: string;
+      sessionId: string;
+      profileId: string;
+      label: string;
+    },
   ) => {
     registeredConnection = id;
     registeredCaller = caller;
@@ -3710,6 +3720,9 @@ describe("Silo-owned agent tools (RFC 0070)", () => {
     expect(registeredCaller?.()).toEqual({
       workspaceId: "active",
       sessionId: "s1",
+      // The profile the tab is running — what a handoff defaults to, rather
+      // than the user's global default, which can be a different account.
+      profileId: "claude-chat",
       label: "Claude (chat)",
     });
   });

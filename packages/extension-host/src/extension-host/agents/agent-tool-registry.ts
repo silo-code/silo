@@ -62,6 +62,13 @@ export interface AgentMcpCaller {
   /** The calling Chat session's own id, for logs and for a tool that needs to
    *  avoid acting on its own tab. */
   readonly sessionId: string;
+  /**
+   * The Agent Profile this tab is running. A tool that opens another tab
+   * should default to **this** profile rather than the user's global default:
+   * the profile the user picked for the work in hand is the right one for more
+   * of it, and taking the default instead can silently cross accounts.
+   */
+  readonly profileId: string;
   /** The profile label, for a sentence a human will read. */
   readonly label: string;
 }

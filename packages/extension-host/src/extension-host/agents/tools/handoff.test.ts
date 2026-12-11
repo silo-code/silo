@@ -41,6 +41,7 @@ function out(r: unknown): { text: string; isError: boolean } {
 const CALLER: AgentMcpCaller = {
   workspaceId: "ws_1",
   sessionId: "s1",
+  profileId: "claude-chat",
   label: "Claude (chat)",
 };
 
@@ -58,18 +59,42 @@ describe("resolveHandoffTarget (RFC 0070 R4)", () => {
     expect(r.ok && r.profile.id).toBe("codex-chat");
   });
 
-  it("falls back to the user's default when no agent is named", () => {
+  // Observed in testing before this rule existed: a tab on a personal Claude
+  // profile handed off to the *work* one, because that happened to be the
+  // global default. Crossing accounts is not something the user asked for.
+  it("prefers the caller's own profile over the user's default", () => {
+    const DEFAULT = profile({
+      id: "d",
+      assumedAgentId: "cursor",
+      default: true,
+    } as Partial<AgentProfile>);
     const r = resolveHandoffTarget({
-      profiles: [
-        CHAT,
-        profile({
-          id: "d",
-          assumedAgentId: "cursor",
-          default: true,
-        } as Partial<AgentProfile>),
-      ],
+      callerProfileId: "claude-chat",
+      profiles: [CHAT, DEFAULT],
+    });
+    expect(r.ok && r.profile.id).toBe("claude-chat");
+  });
+
+  it("falls back to the user's default when the caller's profile is gone", () => {
+    const DEFAULT = profile({
+      id: "d",
+      assumedAgentId: "cursor",
+      default: true,
+    } as Partial<AgentProfile>);
+    const r = resolveHandoffTarget({
+      callerProfileId: "deleted-since",
+      profiles: [CODEX, DEFAULT],
     });
     expect(r.ok && r.profile.id).toBe("d");
+  });
+
+  it("an explicit agent still beats the caller's own profile", () => {
+    const r = resolveHandoffTarget({
+      hint: "codex",
+      callerProfileId: "claude-chat",
+      profiles: [CHAT, CODEX],
+    });
+    expect(r.ok && r.profile.id).toBe("codex-chat");
   });
 
   it("falls back to the first Chat profile when none is marked default", () => {
@@ -126,83 +151,133 @@ describe("runHandoff", () => {
     return {
       profiles: () => [CHAT, CODEX],
       activeWorkspaceId: () => "ws_1",
-      start: vi.fn(async () => ({
-        outcome: "panel" as const,
-        panelKindId: "agents-chat-panel",
-        title: "Claude (chat)",
-        params: { profileId: "claude-chat", cwd: "/ws" },
-      })),
+      chatHost: () => ({ id: "agents-chat-panel" }),
+      workspace: () => ({ name: "silo", folder: "/ws" }),
       openPanel: vi.fn(),
+      addRecord: vi.fn(),
       log: vi.fn(),
       ...over,
     };
   }
 
-  it("opens a Chat tab with the prompt in its composer", async () => {
+  it("opens a Chat tab with the prompt in its composer", () => {
     const openPanel = vi.fn();
-    const text = await runHandoff(
-      { prompt: "finish the migration" },
-      CALLER,
-      deps({ openPanel }),
+    const r = out(
+      runHandoff(
+        { prompt: "finish the migration" },
+        CALLER,
+        deps({ openPanel }),
+      ),
     );
-    expect(openPanel).toHaveBeenCalledWith("agents-chat-panel", {
+    expect(openPanel).toHaveBeenCalledTimes(1);
+    expect(openPanel.mock.calls[0][0]).toBe("agents-chat-panel");
+    expect(openPanel.mock.calls[0][1]).toMatchObject({
       profileId: "claude-chat",
       cwd: "/ws",
       draft: "finish the migration",
     });
-    expect(text).toBe(handoffText.opened("Claude (chat)"));
+    expect(r).toEqual({
+      text: handoffText.opened("Claude (chat)"),
+      isError: false,
+    });
   });
 
   // R2 is partly a wording requirement: an agent that reads this as "it is
   // running" will tell the user work is in progress that has not started.
-  it("tells the model the work has not been sent", async () => {
-    const text = await runHandoff({ prompt: "x" }, CALLER, deps());
-    expect(text).toMatch(/not been sent/i);
-    expect(text).toMatch(/press send/i);
+  it("tells the model the work has not been sent", () => {
+    const r = out(runHandoff({ prompt: "x" }, CALLER, deps()));
+    expect(r.text).toMatch(/not been sent/i);
+    expect(r.text).toMatch(/press send/i);
   });
 
-  it("trims the prompt before seeding it", async () => {
+  it("returns synchronously — a tool call is on a 60s clock", () => {
+    expect(runHandoff({ prompt: "x" }, CALLER, deps())).not.toBeInstanceOf(
+      Promise,
+    );
+  });
+
+  it("trims the prompt before seeding it", () => {
     const openPanel = vi.fn();
-    await runHandoff({ prompt: "  spaced  " }, CALLER, deps({ openPanel }));
+    runHandoff({ prompt: "  spaced  " }, CALLER, deps({ openPanel }));
     expect(openPanel.mock.calls[0][1]).toMatchObject({ draft: "spaced" });
   });
 
-  it("honours the agent hint", async () => {
-    const start = vi.fn(async () => ({
-      outcome: "panel" as const,
-      panelKindId: "agents-chat-panel",
-      title: "t",
-      params: {},
-    }));
-    const text = await runHandoff(
-      { prompt: "x", agent: "codex" },
-      CALLER,
-      deps({ start }),
+  it("honours the agent hint", () => {
+    const openPanel = vi.fn();
+    const r = out(
+      runHandoff({ prompt: "x", agent: "codex" }, CALLER, deps({ openPanel })),
     );
-    // Assert on the profile actually started, not on mocked panel params.
-    expect(start).toHaveBeenCalledWith(CODEX, "ws_1");
-    expect(text).toContain("Codex CLI (chat)");
+    expect(openPanel.mock.calls[0][1]).toMatchObject({
+      profileId: "codex-chat",
+    });
+    expect(r.text).toContain("Codex CLI (chat)");
+  });
+
+  it("defaults to the caller's own profile", () => {
+    const openPanel = vi.fn();
+    runHandoff({ prompt: "x" }, CALLER, deps({ openPanel }));
+    expect(openPanel.mock.calls[0][1]).toMatchObject({
+      profileId: "claude-chat",
+    });
+  });
+
+  // The behaviour that replaced a refusal: the user has moved on, so the tab
+  // is recorded where it belongs and floats in when they come back.
+  describe("when the caller's workspace is not the active one", () => {
+    const elsewhere = (over: Partial<HandoffDeps> = {}) =>
+      deps({ activeWorkspaceId: () => "ws_other", ...over });
+
+    it("records the tab in the caller's workspace instead of refusing", () => {
+      const addRecord = vi.fn();
+      const openPanel = vi.fn();
+      const r = out(
+        runHandoff(
+          { prompt: "x" },
+          CALLER,
+          elsewhere({ addRecord, openPanel }),
+        ),
+      );
+      expect(openPanel).not.toHaveBeenCalled();
+      expect(addRecord).toHaveBeenCalledTimes(1);
+      expect(addRecord.mock.calls[0][0]).toBe("ws_1");
+      expect(addRecord.mock.calls[0][1]).toBe("agents-chat-panel");
+      expect(addRecord.mock.calls[0][2]).toMatchObject({ draft: "x" });
+      expect(r.isError).toBe(false);
+    });
+
+    // Reporting "opened a tab" when the user cannot see one is telling them
+    // something false.
+    it("says the tab is waiting, and where", () => {
+      const r = out(runHandoff({ prompt: "x" }, CALLER, elsewhere()));
+      expect(r.text).toContain("silo");
+      expect(r.text).toMatch(/will not see it|switch back/i);
+      expect(r.text).toMatch(/not.*been sent/i);
+    });
+
+    it("never opens a panel in the workspace the user moved to", () => {
+      const openPanel = vi.fn();
+      runHandoff({ prompt: "x" }, CALLER, elsewhere({ openPanel }));
+      expect(openPanel).not.toHaveBeenCalled();
+    });
   });
 
   it.each([
     ["no prompt at all", {}],
     ["a blank prompt", { prompt: "   " }],
     ["a non-string prompt", { prompt: 42 }],
-  ])("refuses %s without opening anything", async (_case, args) => {
+  ])("refuses %s without opening anything", (_case, args) => {
     const openPanel = vi.fn();
-    const r = out(await runHandoff(args, CALLER, deps({ openPanel })));
+    const addRecord = vi.fn();
+    const r = out(runHandoff(args, CALLER, deps({ openPanel, addRecord })));
     expect(openPanel).not.toHaveBeenCalled();
+    expect(addRecord).not.toHaveBeenCalled();
     expect(r).toEqual({ text: handoffText.noPrompt, isError: true });
   });
 
-  it("refuses an unknown agent and names the real ones", async () => {
+  it("refuses an unknown agent and names the real ones", () => {
     const openPanel = vi.fn();
     const r = out(
-      await runHandoff(
-        { prompt: "x", agent: "gpt" },
-        CALLER,
-        deps({ openPanel }),
-      ),
+      runHandoff({ prompt: "x", agent: "gpt" }, CALLER, deps({ openPanel })),
     );
     expect(openPanel).not.toHaveBeenCalled();
     expect(r.isError).toBe(true);
@@ -210,103 +285,39 @@ describe("runHandoff", () => {
     expect(r.text).toContain("codex");
   });
 
-  it("refuses when no Chat profile exists at all", async () => {
+  it("refuses when no Chat profile exists at all", () => {
     const r = out(
-      await runHandoff({ prompt: "x" }, CALLER, deps({ profiles: () => [] })),
+      runHandoff({ prompt: "x" }, CALLER, deps({ profiles: () => [] })),
     );
     expect(r).toEqual({ text: handoffText.noChatProfile, isError: true });
   });
 
-  // R3. `openPanel` targets whichever dock is active now, and an agent's turn
-  // outlives the user's attention.
-  it("refuses before opening when the caller's workspace is not active", async () => {
-    const openPanel = vi.fn();
-    const start = vi.fn();
+  it("refuses when no Chat panel is installed to host one", () => {
     const r = out(
-      await runHandoff(
+      runHandoff({ prompt: "x" }, CALLER, deps({ chatHost: () => undefined })),
+    );
+    expect(r).toEqual({ text: handoffText.noChatProfile, isError: true });
+  });
+
+  it("refuses when the caller's workspace has been deleted", () => {
+    const addRecord = vi.fn();
+    const r = out(
+      runHandoff(
         { prompt: "x" },
         CALLER,
-        deps({ activeWorkspaceId: () => "ws_other", openPanel, start }),
+        deps({ workspace: () => null, addRecord }),
       ),
     );
-    expect(start).not.toHaveBeenCalled();
-    expect(openPanel).not.toHaveBeenCalled();
-    expect(r).toEqual({ text: handoffText.wrongWorkspace, isError: true });
+    expect(addRecord).not.toHaveBeenCalled();
+    expect(r.isError).toBe(true);
   });
 
-  it("re-checks the workspace after resolving the profile", async () => {
-    // The user switches during the await — the hole a single check leaves.
-    let active = "ws_1";
-    const openPanel = vi.fn();
-    const text = await runHandoff({ prompt: "x" }, CALLER, {
-      ...deps({ openPanel }),
-      activeWorkspaceId: () => active,
-      start: vi.fn(async () => {
-        active = "ws_other";
-        return {
-          outcome: "panel" as const,
-          panelKindId: "agents-chat-panel",
-          title: "t",
-          params: {},
-        };
-      }),
-    });
-    expect(openPanel).not.toHaveBeenCalled();
-    expect(out(text)).toEqual({
-      text: handoffText.wrongWorkspace,
-      isError: true,
-    });
-  });
-
-  it("passes the caller's workspace to the profile start, not the active one", async () => {
-    const start = vi.fn(async () => ({
-      outcome: "panel" as const,
-      panelKindId: "k",
-      title: "t",
-      params: {},
-    }));
-    await runHandoff({ prompt: "x" }, CALLER, deps({ start }));
-    expect(start).toHaveBeenCalledWith(CHAT, "ws_1");
-  });
-
-  it("surfaces a refusal from the profile start", async () => {
-    const text = await runHandoff(
-      { prompt: "x" },
-      CALLER,
-      deps({
-        start: vi.fn(async () => ({
-          outcome: "refused" as const,
-          message: "no Chat panel is installed",
-        })),
-      }),
-    );
-    expect(out(text)).toEqual({
-      text: handoffText.refused("no Chat panel is installed"),
-      isError: true,
-    });
-  });
-
-  it("refuses a cancelled start rather than opening an empty tab", async () => {
-    const openPanel = vi.fn();
-    const text = await runHandoff(
-      { prompt: "x" },
-      CALLER,
-      deps({
-        openPanel,
-        start: vi.fn(async () => ({ outcome: "cancelled" as const })),
-      }),
-    );
-    expect(openPanel).not.toHaveBeenCalled();
-    expect(out(text).isError).toBe(true);
-    expect(out(text).text).toMatch(/Nothing was handed off/);
-  });
-
-  it("logs every outcome", async () => {
+  it("logs every outcome", () => {
     const log = vi.fn();
-    await runHandoff({ prompt: "x" }, CALLER, deps({ log }));
+    runHandoff({ prompt: "x" }, CALLER, deps({ log }));
     expect(log).toHaveBeenCalled();
     log.mockClear();
-    await runHandoff({}, CALLER, deps({ log }));
+    runHandoff({}, CALLER, deps({ log }));
     expect(log).toHaveBeenCalled();
   });
 });
