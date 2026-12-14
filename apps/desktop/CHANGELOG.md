@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.86.0](https://github.com/silo-code/silo/compare/silo-v0.85.0...silo-v0.86.0) (2026-12-11)
+
+
+### Features
+
+* **agents-chat-panel:** add /handoff, the composer's first prompt macro ([#698](https://github.com/silo-code/silo/issues/698)) ([218b028](https://github.com/silo-code/silo/commit/218b0287470006541ebfa13166ab41541b9f6b79))
+* **agents-chat-panel:** rich blocks an agent draws with render_ui (RFC 0067) ([#695](https://github.com/silo-code/silo/issues/695)) ([5aa79e1](https://github.com/silo-code/silo/commit/5aa79e17e34791c266a9d2ace1a4b0fec91f2e96))
+* **agents:** add silo_handoff, an agent tool that seeds a new Chat tab ([#697](https://github.com/silo-code/silo/issues/697)) ([4be6781](https://github.com/silo-code/silo/commit/4be6781e6d239789dc037fca38e1e51236a988d9))
+* **agents:** serve Silo-owned tools to Chat agents over MCP ([#691](https://github.com/silo-code/silo/issues/691)) ([e8f230c](https://github.com/silo-code/silo/commit/e8f230c83ec9085a67e42479dcc9d62b801fb2fa))
+
 ## [0.85.0](https://github.com/silo-code/silo/compare/silo-v0.84.0...silo-v0.85.0) (2026-12-07)
 
 
