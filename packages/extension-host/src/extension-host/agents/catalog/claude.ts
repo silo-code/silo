@@ -35,10 +35,29 @@ export function buildClaudeAgentDefinition(
     // (2026-09-08) resolved the vendor prefix and pinned the version: `npx -y
     // @agentclientprotocol/claude-agent-acp@0.75.1` completed `initialize` and
     // `session/new`, and honoured CLAUDE_CONFIG_DIR=~/.claude-personal.
+    //
+    // Bumped 0.75.1 → 0.120.1 (2026-12-29) to escape a **retired model**. The
+    // adapter vendors its own Claude Code binary, and 0.75.1's was 2.1.257
+    // (built 2026-09-01), whose hand-maintained model catalog still lists
+    // `claude-3-5-sonnet` as a live first-party model. Once Anthropic retired
+    // that model server-side, any resolution path landing on it answered 404
+    // ("There's an issue with the selected model (claude-3-5-sonnet-20241022)")
+    // and killed the turn. It is not a model Silo or the user ever selects —
+    // neither adapter offers it in `configOptions` — so the only lever is the
+    // vendored binary. 2.1.355 (0.120.1) has dropped the entry entirely;
+    // 2.1.300 (0.93.0) still carries it, which is why this goes to latest
+    // rather than to the last adapter on the ACP v1 wire shape.
+    //
+    // Re-probed live against 0.120.1 (2026-12-29), the bump-is-a-probe rule
+    // below: `initialize` → protocolVersion 1, `session/new` → the same five
+    // `configOptions` (`model`/`effort`/`ultracode`/`mode`/`agent`) carrying
+    // `id`, and `session/set_config_option` accepted for both mode and model.
+    // That negotiation is conditional on Silo offering **1**, not 2 — see the
+    // `protocolVersion` comment in `acp-jsonrpc.ts`.
     acpLaunch: {
       kind: "adapter",
       package: "@agentclientprotocol/claude-agent-acp",
-      version: "0.75.1",
+      version: "0.120.1",
       mcpServers: "verified",
       env: {
         // Claude Code turns its `Artifact` tool off whenever something else

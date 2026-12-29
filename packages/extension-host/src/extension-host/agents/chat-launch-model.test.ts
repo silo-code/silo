@@ -113,7 +113,7 @@ describe("chatLaunchForAgent", () => {
   it("composes a pinned npx invocation for an adapter agent", () => {
     expect(chatLaunchForAgent("claude")).toEqual({
       command: "npx",
-      args: ["-y", "@agentclientprotocol/claude-agent-acp@0.75.1"],
+      args: ["-y", "@agentclientprotocol/claude-agent-acp@0.120.1"],
     });
     expect(chatLaunchForAgent("pi")).toEqual({
       command: "npx",

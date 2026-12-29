@@ -74,7 +74,7 @@ describe("editorStateFromProfile", () => {
         launch: {
           interface: "chat",
           command: "npx",
-          args: ["-y", "@agentclientprotocol/claude-agent-acp@0.75.1"],
+          args: ["-y", "@agentclientprotocol/claude-agent-acp@0.120.1"],
         },
       }).chatChoice,
     ).toBe("claude");
@@ -101,7 +101,7 @@ describe("editorStateFromProfile", () => {
       launch: {
         interface: "chat",
         command: "npx",
-        args: ["-y", "@agentclientprotocol/claude-agent-acp@0.75.1"],
+        args: ["-y", "@agentclientprotocol/claude-agent-acp@0.120.1"],
         env: { CLAUDE_CONFIG_DIR: "/Users/d/.claude-personal" },
       },
       assumedAgentId: "claude",
@@ -132,7 +132,7 @@ describe("editorStateFromProfile", () => {
       launch: {
         interface: "chat",
         command: "npx",
-        args: ["-y", "@agentclientprotocol/claude-agent-acp@0.75.1"],
+        args: ["-y", "@agentclientprotocol/claude-agent-acp@0.120.1"],
         env: { CLAUDE_CONFIG_DIR: "/Users/d/.claude-personal" },
       },
     });
@@ -250,7 +250,7 @@ describe("launchFromEditorState", () => {
         interfaceKind: "chat",
         terminalCommand: "",
         chatCommand: "npx",
-        args: "-y @agentclientprotocol/claude-agent-acp@0.75.1",
+        args: "-y @agentclientprotocol/claude-agent-acp@0.120.1",
         chatEnv: {},
       },
       "/Users/d/.claude-personal",
@@ -352,7 +352,7 @@ describe("launchFromEditorState", () => {
         launch: {
           interface: "chat",
           command: "npx",
-          args: ["-y", "@agentclientprotocol/claude-agent-acp@0.75.1"],
+          args: ["-y", "@agentclientprotocol/claude-agent-acp@0.120.1"],
           env: { CLAUDE_CONFIG_DIR: "/Users/d/.claude-personal" },
         },
         assumedAgentId: "claude",

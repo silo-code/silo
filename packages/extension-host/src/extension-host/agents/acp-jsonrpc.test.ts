@@ -719,14 +719,20 @@ describe("createAcpClient", () => {
     ]);
   });
 
-  it("initialize offers protocolVersion 2 and parses sessionCapabilities", async () => {
+  // Offering **1** is load-bearing, not a leftover. `claude-agent-acp` 0.120.1
+  // accepts an offer of 2 and brings the session up on v2, where
+  // `configOptions[].id` is renamed `configId` and the typed setters are
+  // `-32601` — so `parseConfigOptions` drops every option, the user's stored
+  // session config is pruned away, and a `bypassPermissions` profile silently
+  // starts in `auto`. Raising this is a v2 port, not a one-line bump.
+  it("initialize offers protocolVersion 1 and parses sessionCapabilities", async () => {
     const t = fakeTransport();
     const client = createAcpClient(t.transport, noopCallbacks());
     const p = client.initialize();
     await flush();
     expect(t.sent[0]).toMatchObject({
       method: "initialize",
-      params: { protocolVersion: 2 },
+      params: { protocolVersion: 1 },
     });
     t.emit({
       jsonrpc: "2.0",

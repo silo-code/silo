@@ -10,6 +10,7 @@
 
 import { cloneTrees } from "./side-dock-tree";
 import { recordedPanelId } from "./recorded-panel-id";
+import { migrateAdapterPin } from "./acp-adapter-pin-migration";
 import type {
   AgentProfile,
   AgentProfileLaunch,
@@ -178,7 +179,11 @@ function loadProfileLaunch(
       const launch: AgentProfileLaunch = {
         interface: "chat",
         command: l.command,
-        args,
+        // Silo owns the adapter version it composed into this argv; the user
+        // owns the rest of the line. Without this, a profile authored once
+        // runs that month's vendored agent binary forever — see
+        // `acp-adapter-pin-migration.ts`.
+        args: migrateAdapterPin(l.command, args) ?? args,
       };
       if (l.env && typeof l.env === "object" && !Array.isArray(l.env)) {
         const env: Record<string, string> = {};

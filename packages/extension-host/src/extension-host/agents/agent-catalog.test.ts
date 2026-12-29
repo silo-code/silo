@@ -28,6 +28,7 @@ import {
   stripAgentTitleIdentityPrefix,
   catalogAgentSummaries,
 } from "./agent-catalog";
+import { PINNED_ADAPTER_VERSIONS } from "../../state/acp-adapter-pin-migration";
 
 describe("leaderBasename — Windows executable names (RFC: Windows agents)", () => {
   // Observed live: the process-tree walk correctly reported `copilot.exe`, and
@@ -1120,7 +1121,7 @@ describe("acpLaunch (RFC 0038 §5h)", () => {
     expect(agentById("claude")?.acpLaunch).toMatchObject({
       kind: "adapter",
       package: "@agentclientprotocol/claude-agent-acp",
-      version: "0.75.1",
+      version: "0.120.1",
       // Probed against this exact version — the flag belongs to the pin, so
       // a bump re-probes it rather than carrying it forward (RFC 0067).
       systemPromptAppend: true,
@@ -1136,6 +1137,23 @@ describe("acpLaunch (RFC 0038 §5h)", () => {
       package: "pi-acp",
       version: "0.0.33",
     });
+  });
+
+  // The hydration migration that re-pins saved Chat profiles mirrors these
+  // versions as literals, because `state/` is a leaf layer and cannot import
+  // the catalog. This is the only thing keeping the two copies equal — without
+  // it a bump here reaches new profiles only, which is exactly the failure the
+  // migration was written for (a stale vendored agent binary nobody could
+  // escape). Bump the catalog and this test tells you the other half.
+  it("mirrors every adapter pin into the profile re-pin migration", () => {
+    const fromCatalog = Object.fromEntries(
+      AGENT_CATALOG.flatMap((agent) =>
+        agent.acpLaunch?.kind === "adapter"
+          ? [[agent.acpLaunch.package, agent.acpLaunch.version]]
+          : [],
+      ),
+    );
+    expect(PINNED_ADAPTER_VERSIONS).toEqual(fromCatalog);
   });
 
   // Claude Code withholds its `Artifact` tool from hosted surfaces, and an ACP
