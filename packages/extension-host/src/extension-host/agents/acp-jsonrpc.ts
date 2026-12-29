@@ -794,10 +794,27 @@ export function createAcpClient(
   return {
     async initialize() {
       const result = (await request("initialize", {
-        // Offer 2 (ACP v2 draft); every catalog agent accepts it and
-        // negotiates down to whatever it actually speaks (recon §5.1) — this
-        // is a safe no-op today and the seam v2 support hangs off later.
-        protocolVersion: 2,
+        // Offer **1**, deliberately, even though v2 now exists.
+        //
+        // This used to offer 2 on the reasoning that every catalog agent
+        // negotiates down — true while no agent actually spoke v2. It stopped
+        // being true: probing `claude-agent-acp` 0.120.1 (2026-12-29), an
+        // offer of 2 is *accepted* and the session comes up on v2, where the
+        // wire shape Silo parses has moved underneath it —
+        // `configOptions[].id` is renamed `configId`, and
+        // `session/set_mode` / `session/set_model` are both `-32601`. The
+        // failure is silent and bad: `parseConfigOptions` drops every option
+        // for want of an `id`, `pruneSessionConfig` then discards the user's
+        // stored session config wholesale, and a profile saved as
+        // `bypassPermissions` quietly starts sessions in `auto`.
+        //
+        // Offering 1 pins the same adapter to the shape this client speaks
+        // (verified on 0.120.1: options carry `id`,
+        // `session/set_config_option` accepted for mode and model). Raising
+        // this again is a v2 *port* — reading `configId`, moving the typed
+        // setters onto the generic one — not a one-line bump. Tracked
+        // separately; do not raise it to clear a lint or a type error.
+        protocolVersion: 1,
         clientCapabilities: {
           fs: { readTextFile: false, writeTextFile: false },
           terminal: false,

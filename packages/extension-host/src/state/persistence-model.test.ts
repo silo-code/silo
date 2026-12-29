@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { DEFAULT_SHARED_COLUMN_WIDTHS } from "./types";
+import { PINNED_ADAPTER_VERSIONS } from "./acp-adapter-pin-migration";
 import type { DockPanelRecord, WorkspaceInternal } from "./types";
 import {
   buildIndex,
@@ -677,6 +678,56 @@ describe("loadAgentProfiles (RFC 0033 R2)", () => {
       interface: "chat",
       command: "x",
       args: ["ok"],
+    });
+  });
+
+  // The field fix for a retired model: a profile authored months ago stores
+  // the adapter version literally, and nothing in the UI can change it. If
+  // hydration does not re-pin it, bumping the catalog reaches new profiles
+  // only and every existing install keeps running the stale vendored agent.
+  it("re-pins a saved adapter launch to the catalog version", () => {
+    const out = loadAgentProfiles([
+      {
+        id: "claude-chat",
+        label: "Claude",
+        launch: {
+          interface: "chat",
+          command: "npx",
+          args: ["-y", "@agentclientprotocol/claude-agent-acp@0.75.1"],
+          env: { CLAUDE_CONFIG_DIR: "/home/me/.claude" },
+          sessionConfig: { mode: "bypassPermissions" },
+        },
+      },
+    ]);
+    expect(out[0].launch).toEqual({
+      interface: "chat",
+      command: "npx",
+      args: [
+        "-y",
+        `@agentclientprotocol/claude-agent-acp@${PINNED_ADAPTER_VERSIONS["@agentclientprotocol/claude-agent-acp"]}`,
+      ],
+      // Everything else about the user's line survives untouched.
+      env: { CLAUDE_CONFIG_DIR: "/home/me/.claude" },
+      sessionConfig: { mode: "bypassPermissions" },
+    });
+  });
+
+  it("leaves a hand-authored chat launch alone when re-pinning", () => {
+    const out = loadAgentProfiles([
+      {
+        id: "custom",
+        label: "Custom",
+        launch: {
+          interface: "chat",
+          command: "npx",
+          args: ["-y", "some-fork-of-claude-acp@0.1.0", "--flag"],
+        },
+      },
+    ]);
+    expect(out[0].launch).toEqual({
+      interface: "chat",
+      command: "npx",
+      args: ["-y", "some-fork-of-claude-acp@0.1.0", "--flag"],
     });
   });
 
