@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.86.1](https://github.com/silo-code/silo/compare/silo-v0.86.0...silo-v0.86.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **agents:** bump the Claude ACP adapter past a retired model ([#699](https://github.com/silo-code/silo/issues/699)) ([88338a2](https://github.com/silo-code/silo/commit/88338a2fdfe44898ac3c3b7bfd17df804d214337))
+
 ## [0.86.0](https://github.com/silo-code/silo/compare/silo-v0.85.0...silo-v0.86.0) (2026-12-11)
 
 
